@@ -10,3 +10,8 @@ finetune/gardien-lora/
 .idea/
 .vscode/
 skills/
+# Modèles et sorties d'entraînement : trop gros pour git
+entrainement/exports/
+entrainement/runs/
+entrainement/essais_prompt/
+.venv-essai/

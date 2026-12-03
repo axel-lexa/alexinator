@@ -33,6 +33,10 @@ propre gardien.
 | [docs/evaluation.md](docs/evaluation.md) | Mesures, catégories d'attaques, campagnes automatiques |
 | [docs/entrainement.md](docs/entrainement.md) | Choix du jeu de données, entraînement QLoRA, évaluation du modèle entraîné |
 | [docs/tokenizer.md](docs/tokenizer.md) | Tokenizer BPE : pipeline, entraînement, benchmark et comparaison avec GPT-2, BERT et CamemBERT |
+| [docs/essayer_le_modele.md](docs/essayer_le_modele.md) | Essayer les gardiens entraînés et tester un autre prompt |
+| [docs/courbes/README.md](docs/courbes/README.md) | Courbes et résultats des entraînements, pour le rapport |
+| [docs/plan_experiences.md](docs/plan_experiences.md) | Les modèles à comparer et les règles de comparaison |
+| [docs/alexinator_110m_resultats.md](docs/alexinator_110m_resultats.md) | Comment Alexinator-110M a été fabriqué, premiers résultats |
 | [CONTRIBUTING.md](CONTRIBUTING.md) | Chantiers, branches, tests, règles sur les données |
 
 ## État du développement

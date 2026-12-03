@@ -44,3 +44,5 @@ select = [
 
 [tool.ruff.lint.per-file-ignores]
 "*.ipynb" = ["E402"]
+"entrainement/*" = ["E501"]  # longues expressions régulières et phrases en français
+"docs/courbes/*" = ["E501"]
