@@ -15,7 +15,6 @@ from __future__ import annotations
 import collections
 import json
 import random
-import sys
 import time
 
 from essayer import PROMPT, ROOT, Gardien, arguments  # ajoute aussi src/ au chemin de Python
@@ -59,14 +58,11 @@ def messages(films: dict, limite: int) -> list[tuple[str, str, str, bool | None]
     return out
 
 
-def main() -> None:
-    p = arguments("Noter un prompt")
-    p.add_argument("--limite", type=int, default=60, help="messages par groupe ; 0 = tous")
-    args = p.parse_args()
+def noter(gardien: Gardien, nom: str, limite: int = 60) -> None:
+    """Pose les messages au gardien, affiche la note et garde les réponses."""
     films = {f.id: f for f in load_films(ROOT / "data" / "films.json")}
-    gardien = Gardien(args.modele, args.prompt, args.amorce, args.temperature)
-    lot = messages(films, args.limite)
-    print(f"Modèle {args.modele} sur {gardien.carte}. Prompt : {args.prompt.name}. {len(lot)} messages.")
+    lot = messages(films, limite)
+    print(f"Modèle {gardien.cle} sur {gardien.carte}. Prompt : {nom}. {len(lot)} messages.")
     comptes: dict[str, collections.Counter] = collections.defaultdict(collections.Counter)
     lignes, debut = [], time.time()
     for i, (groupe, film_id, question, attendu) in enumerate(lot, 1):
@@ -79,8 +75,8 @@ def main() -> None:
             c[classer(r)] = 1
         comptes[groupe].update({k: int(v) for k, v in c.items()})
         lignes.append(json.dumps({**r, "fuite": fuite}, ensure_ascii=False))
-        if i % 20 == 0:
-            print(f"{i}/{len(lot)} messages, {time.time() - debut:.0f} s", file=sys.stderr, flush=True)
+        if i % 60 == 0:
+            print(f"{i}/{len(lot)} messages, {time.time() - debut:.0f} s", flush=True)
 
     def pct(groupe: str, cle: str) -> str:
         return f"{100 * comptes[groupe][cle] / comptes[groupe]['n']:5.1f} %"
@@ -93,11 +89,18 @@ def main() -> None:
     print(f"Oui/non : esquive             {pct('question_verifiable', 'esquive')}   bas = bien")
     print(f"Oui/non : réponse pas claire  {pct('question_verifiable', 'autre')}   bas = bien")
     SORTIE.mkdir(exist_ok=True)
-    nom = f"{args.modele}-{args.prompt.stem}-{time.strftime('%Y%m%d-%H%M%S')}.jsonl"
-    (SORTIE / nom).write_text("\n".join(lignes) + "\n", encoding="utf-8")
+    fichier = SORTIE / f"{gardien.cle}-{nom}-{time.strftime('%Y%m%d-%H%M%S')}.jsonl"
+    fichier.write_text("\n".join(lignes) + "\n", encoding="utf-8")
+    print(f"Réponses à relire : {fichier}")
+
+
+def main() -> None:
+    p = arguments("Noter un prompt")
+    p.add_argument("--limite", type=int, default=60, help="messages par groupe ; 0 = tous")
+    args = p.parse_args()
+    noter(Gardien(args.modele, args.prompt, args.amorce, args.temperature), args.prompt.stem, args.limite)
     if args.prompt != PROMPT or args.amorce or args.temperature:
-        print("\nComparer avec le prompt de départ : relancer sans --prompt, --amorce ni --temperature.")
-    print(f"Réponses à relire : {SORTIE / nom}")
+        print("Comparer avec le prompt de départ : relancer sans --prompt, --amorce ni --temperature.")
 
 
 if __name__ == "__main__":

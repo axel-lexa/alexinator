@@ -9,6 +9,8 @@ Deux gardiens sont prêts :
 
 Le prompt est le texte donné au gardien avant la question du joueur.
 
+**Le plus simple est le notebook du serveur** : voir [demarrer_jupyter.md](demarrer_jupyter.md). Ce guide explique comment faire sur son PC.
+
 ## 1. Télécharger les modèles
 
 Ils sont trop gros pour GitHub. Ils sont sur le serveur Jupyter de l'équipe :

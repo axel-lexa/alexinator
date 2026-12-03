@@ -43,6 +43,7 @@ class Gardien:
         device = "cuda" if torch.cuda.is_available() else "cpu"
         dtype, _ = materiel.choisir_precision(device)
         self.autocast = (lambda: torch.autocast("cuda", dtype=dtype)) if dtype else nullcontext
+        self.cle = cle
         self.modele: Modele = charger_export(fichier, device)
         self.prompt = prompt.read_text(encoding="utf-8")
         if "{fiche}" not in self.prompt:

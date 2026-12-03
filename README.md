@@ -33,6 +33,7 @@ propre gardien.
 | [docs/evaluation.md](docs/evaluation.md) | Mesures, catégories d'attaques, campagnes automatiques |
 | [docs/entrainement.md](docs/entrainement.md) | Choix du jeu de données, entraînement QLoRA, évaluation du modèle entraîné |
 | [docs/tokenizer.md](docs/tokenizer.md) | Tokenizer BPE : pipeline, entraînement, benchmark et comparaison avec GPT-2, BERT et CamemBERT |
+| [docs/demarrer_jupyter.md](docs/demarrer_jupyter.md) | Utiliser le serveur Jupyter : essayer un prompt, lancer un entraînement |
 | [docs/essayer_le_modele.md](docs/essayer_le_modele.md) | Essayer les gardiens entraînés et tester un autre prompt |
 | [docs/courbes/README.md](docs/courbes/README.md) | Courbes et résultats des entraînements, pour le rapport |
 | [docs/plan_experiences.md](docs/plan_experiences.md) | Les modèles à comparer et les règles de comparaison |
