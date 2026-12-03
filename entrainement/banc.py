@@ -26,7 +26,8 @@ ESSAIS = 10
 GRAINE_REGLAGE = 100
 # Même nombre de valeurs essayées par modèle. LoRA demande des valeurs plus hautes que le fine-tuning complet.
 LEARNING_RATES = {"a": (2e-5, 5e-5, 1e-4), "e": (2e-5, 5e-5, 1e-4), "f": (5e-5, 1e-4, 2e-4)}
-MICRO = {"a": 16, "e": 16, "f": 4}  # conversations calculées à la fois : ne change pas le résultat attendu
+MICRO_VAL = {"a": 32, "e": 32, "f": 8}
+MICRO = {"a": 16, "e": 16, "f": 2}  # conversations calculées à la fois : ne change pas le résultat attendu
 
 
 def sft(*options) -> int:
@@ -50,6 +51,8 @@ def choisir_lr(m: str) -> float | None:
                 lr,
                 "--micro",
                 MICRO[m],
+                "--micro-val",
+                MICRO_VAL[m],
                 "--reglage",
                 "--sortie",
                 d,
@@ -95,7 +98,20 @@ def main() -> None:
                 print(f"Déjà fait : {d.name}", flush=True)
                 continue
             print(f"##### {d.name}", flush=True)
-            code = sft("--modele", m, "--essai", essai, "--lr", lr, "--micro", MICRO[m], "--sortie", d)
+            code = sft(
+                "--modele",
+                m,
+                "--essai",
+                essai,
+                "--lr",
+                lr,
+                "--micro",
+                MICRO[m],
+                "--micro-val",
+                MICRO_VAL[m],
+                "--sortie",
+                d,
+            )
             if code:
                 echecs.append(f"{d.name} (code {code})")
     print(f"TOUT EST FINI. Échecs : {echecs or 'aucun'}", flush=True)

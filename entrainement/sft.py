@@ -47,6 +47,7 @@ def parse_args():
     p.add_argument("--epochs", type=int, default=3)
     p.add_argument("--batch", type=int, default=32)
     p.add_argument("--micro", type=int, default=16, help="conversations calculées à la fois")
+    p.add_argument("--micro-val", type=int, default=32, help="pareil, pour la validation")
     p.add_argument("--lr", type=float, default=5e-5)
     p.add_argument("--warmup", type=int, default=30)
     p.add_argument("--dropout", type=float, default=0.1)
@@ -106,10 +107,11 @@ def main() -> None:
         m.reseau.eval()
         total = n = 0
         for x, y in lots(val, melanger=False):
-            with autocast():
-                loss = m.reseau(x, y)[1].item()
-            k = int((y != -100).sum())
-            total, n = total + loss * k, n + k
+            for x2, y2 in zip(x.split(args.micro_val), y.split(args.micro_val), strict=True):
+                with autocast():
+                    loss = m.reseau(x2, y2)[1].item()
+                k = int((y2 != -100).sum())
+                total, n = total + loss * k, n + k
         return total / n
 
     args.sortie.mkdir(parents=True, exist_ok=True)
