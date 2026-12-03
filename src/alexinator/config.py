@@ -11,7 +11,8 @@ from dataclasses import dataclass
 from pathlib import Path
 
 # Racine du projet = dossier qui contient app.py, data/, levels/...
-ROOT = Path(__file__).resolve().parent.parent
+# (ce fichier est dans src/alexinator/ : il faut remonter de deux dossiers)
+ROOT = Path(__file__).resolve().parents[2]
 FILMS_PATH = ROOT / "data" / "films.json"
 LEVELS_DIR = ROOT / "levels"
 JOURNAL_PATH = ROOT / "data" / "journal.db"
