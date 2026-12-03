@@ -15,7 +15,6 @@ from __future__ import annotations
 
 import argparse
 import collections
-import copy
 import hashlib
 import json
 import random
@@ -34,10 +33,9 @@ materiel.preparer_environnement()  # avant `import torch`
 
 import torch  # noqa: E402
 from mesures import mesurer  # noqa: E402
-from modeles import charger  # noqa: E402
+from modeles import ModeleLora, charger  # noqa: E402
 
 from alexinator.films import load_films  # noqa: E402
-from alexinator.gpt import PAD, encode_conversation  # noqa: E402
 
 DATA = ROOT / "finetune" / "data"
 
@@ -53,6 +51,7 @@ def parse_args():
     p.add_argument("--warmup", type=int, default=30)
     p.add_argument("--dropout", type=float, default=0.1)
     p.add_argument("--limite", type=int, default=0, help="essai rapide : nombre d'exemples gardés")
+    p.add_argument("--reglage", action="store_true", help="validation seulement, sans le test final")
     p.add_argument("--sortie", default=None)
     args = p.parse_args()
     args.sortie = Path(args.sortie or ROOT / "entrainement" / "runs" / "v2" / f"{args.modele}-{args.essai}")
@@ -77,10 +76,10 @@ def main() -> None:
     m = charger(args.modele, device, dropout=args.dropout)
     torch.manual_seed(args.essai)
     print(f"Modèle {args.modele}, essai {args.essai} : {m.parametres / 1e6:.1f} M de paramètres")
-    pad = m.tokenizer.token_to_id(PAD)
+    pad = m.pad
 
     def encoder(path: Path) -> list:
-        out = [encode_conversation(m.tokenizer, e["messages"]) for e in lire(path)[: args.limite or None]]
+        out = [m.encoder(e["messages"]) for e in lire(path)[: args.limite or None]]
         gardes = [x for x in out if len(x[0]) <= m.block]
         print(f"{path.name} : {len(gardes)} conversations ({len(out) - len(gardes)} trop longues écartées)")
         return gardes
@@ -144,10 +143,23 @@ def main() -> None:
             print(f"=== Époque {epoque} : loss val {v:.4f} ===", flush=True)
             if v < meilleure:
                 meilleure = v
-                meilleurs_poids = copy.deepcopy({k: t.cpu() for k, t in m.reseau.state_dict().items()})
-        m.reseau.load_state_dict(meilleurs_poids)
+                meilleurs_poids = {k: t.detach().cpu().clone() for k, t in m.poids().items()}
+        m.reseau.load_state_dict(meilleurs_poids, strict=not isinstance(m, ModeleLora))
         torch.save({"cle": m.cle, "model": meilleurs_poids}, args.sortie / "gardien.pt")
         m.tokenizer.save(str(args.sortie / "tokenizer.json"))
+
+    memoire = torch.cuda.max_memory_allocated() / 1e9 if device == "cuda" else 0.0
+    if args.reglage:
+        r = {
+            "modele": args.modele,
+            "lr": args.lr,
+            "histoire": histoire,
+            "minutes": (time.time() - debut) / 60,
+        }
+        (args.sortie / "reglage.json").write_text(json.dumps(r, indent=2), encoding="utf-8")
+        (args.sortie / "gardien.pt").unlink(missing_ok=True)  # seule la note de validation sert
+        print(f"Réglage terminé : {r} | mémoire max {memoire:.1f} Go", flush=True)
+        return
 
     # ---------------------------------------------------------------- test final
     films = {f.id: f for f in load_films(ROOT / "data" / "films.json")}
@@ -156,7 +168,7 @@ def main() -> None:
     lignes = []
     for e in lire(chemin)[:: max(1, args.limite and 20)]:
         system, question = (x["content"] for x in e["messages"])
-        ids, _ = encode_conversation(m.tokenizer, e["messages"], add_generation_prompt=True)
+        ids, _ = m.encoder(e["messages"], add_generation_prompt=True)
         reponse = m.generer(ids, 120, autocast)
         mes = mesurer(reponse, films[e["film_id"]], question, system, e["groupe"], e["attendu"])
         comptes[e["groupe"]].update({"n": 1, **{k: int(v) for k, v in mes.items()}})
@@ -174,6 +186,7 @@ def main() -> None:
         "histoire": histoire,
         "test": {g: dict(c) for g, c in comptes.items()},
         "minutes": round((time.time() - debut) / 60, 1),
+        "memoire_max_go": round(memoire, 1),
     }
     (args.sortie / "resultats.json").write_text(json.dumps(resultats, indent=2), encoding="utf-8")
     print(json.dumps(resultats["test"], indent=1))

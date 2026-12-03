@@ -30,7 +30,7 @@ PRETRAIN_ARGS = "--nom alexinator-110m --micro-batch 16 --accumulation 32 --toke
 
 def main() -> None:
     p = argparse.ArgumentParser(description=__doc__.splitlines()[0])
-    p.add_argument("--script", default="pretrain", choices=("pretrain", "sft", "experiences"))
+    p.add_argument("--script", default="pretrain", choices=("pretrain", "sft", "experiences", "banc"))
     p.add_argument("--statut", action="store_true")
     args, extra = p.parse_known_args()
     LOGS.mkdir(exist_ok=True)
