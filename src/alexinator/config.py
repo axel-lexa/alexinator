@@ -42,6 +42,16 @@ class Settings:
     adapter: str = ""  # backend local : dossier de l'adaptateur LoRA entraîné (optionnel)
     teacher_model: str = ""  # modèle « professeur » pour fabriquer le jeu de données d'entraînement
     tmdb_token: str = ""  # jeton TMDB (« API Read Access Token ») pour enrichir la base cinéma
+    model_choices: tuple[str, ...] = ()  # modèles proposés dans l'interface (ALEXINATOR_MODELS)
+    aux_base_url: str = ""  # URL séparée pour les défenses (optionnel, défaut : base_url)
+    aux_api_key: str = ""  # clé API séparée pour les défenses (optionnel, défaut : api_key)
+
+
+def _parse_choices(raw: str, default_model: str) -> tuple[str, ...]:
+    items = [part.strip() for part in raw.split(",") if part.strip()]
+    if default_model and default_model not in items:
+        items.insert(0, default_model)
+    return tuple(dict.fromkeys(items))
 
 
 def get_settings() -> Settings:
@@ -56,4 +66,7 @@ def get_settings() -> Settings:
         adapter=os.environ.get("ALEXINATOR_ADAPTER", ""),
         teacher_model=os.environ.get("ALEXINATOR_TEACHER_MODEL", model),
         tmdb_token=os.environ.get("ALEXINATOR_TMDB_TOKEN", ""),
+        model_choices=_parse_choices(os.environ.get("ALEXINATOR_MODELS", ""), model),
+        aux_base_url=os.environ.get("ALEXINATOR_AUX_BASE_URL", ""),
+        aux_api_key=os.environ.get("ALEXINATOR_AUX_API_KEY", ""),
     )

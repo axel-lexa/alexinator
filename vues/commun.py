@@ -6,12 +6,12 @@ from dataclasses import dataclass
 
 import streamlit as st
 
-from alexinator import visuels
-from alexinator.config import JOURNAL_PATH, get_settings
+from alexinator import interface, visuels
+from alexinator.config import JOURNAL_PATH, Settings, get_settings
 from alexinator.engine import GameSession, Level, load_levels
 from alexinator.films import Film, load_films, pick_film
 from alexinator.journal import Journal
-from alexinator.llm import make_llm
+from alexinator.llm import list_remote_models, make_aux_llm, make_llm
 
 AVATAR = str(visuels.AVATAR)
 
@@ -23,6 +23,7 @@ class Ressources:
     journal: Journal
     llm: object
     aux_llm: object
+    settings: Settings
 
     @property
     def par_id(self) -> dict[int, Level]:
@@ -38,10 +39,10 @@ class Ressources:
 def ressources() -> Ressources:
     settings = get_settings()
     llm = make_llm(settings)
-    aux_llm = make_llm(settings, settings.aux_model)
+    aux_llm = make_aux_llm(settings)
     # Mode démo : les fausses parties restent à part, hors des données des playtests.
     journal = Journal(JOURNAL_PATH.with_name("journal_demo.db")) if settings.backend == "demo" else Journal()
-    return Ressources(load_levels(), load_films(), journal, llm, aux_llm)
+    return Ressources(load_levels(), load_films(), journal, llm, aux_llm, settings)
 
 
 # Les images avec bulle sont fabriquées une fois par texte, puis gardées en cache.
@@ -72,6 +73,7 @@ def video_reflechit_html() -> str:
 # donc aussi gardé dans l'adresse (?joueur=...) et la progression relue dans le journal.
 def init_etat() -> None:
     state = st.session_state
+    settings = ressources().settings
     state.setdefault("joueur", None)  # pseudo, None tant que le joueur n'est pas passé par l'accueil
     state.setdefault("meilleur", 0)  # plus haut niveau gagné
     state.setdefault("played", [])  # ids des films déjà joués
@@ -85,9 +87,68 @@ def init_etat() -> None:
     state.setdefault("abandon", False)  # le joueur a donné sa langue au chat
     state.setdefault("erreur", "")  # dernière erreur du LLM, affichée une fois
     state.setdefault("toast", "")  # notification à montrer au prochain affichage
+    state.setdefault("llm_backend", settings.backend)
+    state.setdefault("llm_base_url", settings.base_url)
+    state.setdefault("llm_api_key", settings.api_key)
+    state.setdefault("llm_model", "demo" if settings.backend == "demo" else settings.model)
+    state.setdefault("llm_aux_model", settings.aux_model)
+    state.setdefault("remote_models", [])
 
     if state.joueur is None and st.query_params.get("joueur"):
         connecter(st.query_params["joueur"])
+
+
+def active_llms() -> tuple[object, object]:
+    """Construit (gardien, defense_aux) selon la sélection courante de la session."""
+    state = st.session_state
+    base = ressources().settings
+    backend = "demo" if state.llm_model == "demo" else state.llm_backend
+    effective = Settings(
+        base_url=state.llm_base_url,
+        api_key=state.llm_api_key,
+        model=state.llm_model,
+        aux_model=state.llm_aux_model,
+        backend=backend,
+        adapter=base.adapter,
+        model_choices=base.model_choices,
+        aux_base_url=base.aux_base_url,
+        aux_api_key=base.aux_api_key,
+    )
+    llm = make_llm(effective, state.llm_model)
+    aux_backend = "demo" if backend == "demo" and not effective.aux_base_url else ""
+    aux_llm = (
+        make_llm(effective, "demo", backend="demo")
+        if aux_backend == "demo"
+        else make_aux_llm(effective, state.llm_aux_model)
+    )
+    return llm, aux_llm
+
+
+def sync_game_llms() -> None:
+    """Met à jour en direct les LLMs de la partie en cours après changement dans la barre latérale."""
+    state = st.session_state
+    if state.game is not None:
+        llm, aux_llm = active_llms()
+        state.game.llm = llm
+        state.game.aux_llm = aux_llm
+
+
+def refresh_remote_models(base_url: str, api_key: str) -> list[str]:
+    """Interroge `/v1/models` sur le serveur distant et met à jour l'état de session."""
+    state = st.session_state
+    normalized = interface.normalize_api_url(base_url)
+    if normalized:
+        state.llm_base_url = normalized
+    models = list_remote_models(state.llm_base_url, api_key)
+    state.remote_models = models
+    if models:
+        state.llm_backend = "api"
+        if state.llm_model not in models:
+            state.llm_model = next((m for m in models if m != state.llm_aux_model), models[0])
+        if state.llm_aux_model not in models and "qwen2.5-7b-instruct" in models:
+            state.llm_aux_model = "qwen2.5-7b-instruct"
+    sync_game_llms()
+    return models
 
 
 def connecter(joueur: str) -> None:
@@ -115,11 +176,12 @@ def nouvelle_partie(level_id: int) -> None:
     r, state = ressources(), st.session_state
     film = pick_film(r.films, exclude=state.played)
     state.played.append(film.id)
+    llm, aux_llm = active_llms()
     state.game = GameSession(
         r.par_id[level_id],
         film,
-        r.llm,
-        aux_llm=r.aux_llm,
+        llm,
+        aux_llm=aux_llm,
         journal=r.journal,
         player=state.joueur or "anonyme",
         catalogue=r.films,

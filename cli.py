@@ -14,7 +14,7 @@ from alexinator.config import get_settings
 from alexinator.engine import GameSession, load_levels
 from alexinator.films import load_films, pick_film
 from alexinator.journal import Journal
-from alexinator.llm import make_llm
+from alexinator.llm import make_aux_llm, make_llm
 
 
 def main() -> None:
@@ -37,7 +37,7 @@ def main() -> None:
         levels[args.niveau],
         film,
         llm=make_llm(settings),
-        aux_llm=make_llm(settings, settings.aux_model),
+        aux_llm=make_aux_llm(settings),
         journal=Journal(),
         player=args.joueur,
         catalogue=films,

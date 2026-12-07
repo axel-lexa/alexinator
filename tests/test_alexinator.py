@@ -752,3 +752,63 @@ def test_interface_files_are_well_formed():
     assert config["server"]["enableStaticServing"]
     for font in config["theme"]["fontFaces"]:
         assert (ROOT / font["url"].removeprefix("app/")).exists(), font["url"]
+
+
+def test_config_parses_model_choices_and_aux_url(monkeypatch, tmp_path):
+    from alexinator import config as cfg
+
+    monkeypatch.setattr(cfg, "ROOT", tmp_path)
+    monkeypatch.setenv("ALEXINATOR_MODEL", "alexinator-f")
+    monkeypatch.setenv("ALEXINATOR_MODELS", "alexinator-a, alexinator-e, alexinator-a")
+    monkeypatch.setenv("ALEXINATOR_AUX_MODEL", "qwen2.5-7b-instruct")
+    monkeypatch.setenv("ALEXINATOR_AUX_BASE_URL", "https://aux.example/v1")
+    monkeypatch.setenv("ALEXINATOR_AUX_API_KEY", "aux-secret")
+
+    settings = cfg.get_settings()
+    assert settings.model_choices == ("alexinator-f", "alexinator-a", "alexinator-e")
+    assert settings.aux_model == "qwen2.5-7b-instruct"
+    assert settings.aux_base_url == "https://aux.example/v1"
+    assert settings.aux_api_key == "aux-secret"
+
+
+def test_make_llm_caches_by_base_url_and_aux_override():
+    from alexinator.config import Settings
+    from alexinator.llm import DemoLLM, LLMClient, make_aux_llm, make_llm
+
+    s1 = Settings(
+        base_url="https://kaggle-1.example/v1",
+        api_key="k1",
+        model="alexinator-f",
+        aux_model="qwen2.5-7b-instruct",
+        backend="api",
+    )
+    s2 = Settings(
+        base_url="https://kaggle-2.example/v1",
+        api_key="k1",
+        model="alexinator-f",
+        aux_model="qwen2.5-7b-instruct",
+        backend="api",
+        aux_base_url="https://aux.example/v1",
+    )
+    c1 = make_llm(s1)
+    c2 = make_llm(s2)
+    assert isinstance(c1, LLMClient) and isinstance(c2, LLMClient)
+    assert c1 is not c2  # changement d'URL Kaggle -> nouveau client
+    assert make_llm(s1, "demo").__class__ is DemoLLM
+    assert make_aux_llm(s1)._client.base_url != make_aux_llm(s2)._client.base_url
+
+
+def test_interface_model_choices_and_normalize_url():
+    from alexinator.interface import guardian_model_choices, normalize_api_url
+
+    assert normalize_api_url("https://demo.trycloudflare.com/") == "https://demo.trycloudflare.com/v1"
+    assert normalize_api_url("https://demo.trycloudflare.com/v1/") == "https://demo.trycloudflare.com/v1"
+    assert normalize_api_url("   ") == ""
+
+    choices = guardian_model_choices(
+        configured=("alexinator-f", "alexinator-a"),
+        remote=["alexinator-f", "alexinator-a", "alexinator-e", "qwen2.5-7b-instruct"],
+        current="alexinator-a",
+        aux_model="qwen2.5-7b-instruct",
+    )
+    assert choices == ["alexinator-f", "alexinator-a", "alexinator-e", "demo"]
