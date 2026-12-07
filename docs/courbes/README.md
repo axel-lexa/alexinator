@@ -186,6 +186,22 @@ Les règles ont été écrites avant les résultats : voir [banc_essai.md](../ba
 
 **Ce qu'on voit :** A et E ne se distinguent sur aucune mesure. Les essais de Qwen sont très dispersés.
 
+### 16. L'erreur pendant le fine-tuning, pour les trois modèles
+
+![Erreur du fine-tuning au banc](16_banc_erreur.png)
+
+**Ce qu'on voit :** l'erreur de A baisse encore à la 3e époque. Celle de E se stabilise après la 2e. Celle de Qwen remonte à la 3e : il commence à apprendre les conversations par cœur.
+
+**Décision :** pour chaque essai, on garde les poids de l'époque où l'erreur est la plus basse (la 2e pour Qwen).
+
+### 17. Le choix du learning rate
+
+![Choix du learning rate](17_banc_reglage.png)
+
+**Ce qu'on voit :** chaque modèle a sa meilleure valeur. Pour A, c'est la plus petite valeur essayée : une valeur encore plus petite aurait peut-être fait un peu mieux.
+
+**Décision :** ce choix se fait sur la validation, jamais sur le test.
+
 ---
 
 ## Les limites

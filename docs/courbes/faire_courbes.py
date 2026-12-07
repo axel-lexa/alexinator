@@ -690,6 +690,101 @@ def f15_banc():
     enregistrer(fig, "15_banc_mesures")
 
 
+def banc_histoires():
+    """Validation loss per epoch for each fine-tuning of the bench: {modele: [histoire, ...]}."""
+    out = collections.defaultdict(list)
+    for f in sorted(BANC.glob("*/resultats.json")):
+        r = json.loads(f.read_text(encoding="utf-8"))
+        if r["essai"] > 0:
+            out[r["modele"]].append(r["histoire"])
+    return dict(sorted(out.items()))
+
+
+def trois_panneaux(titre, sous_titre):
+    fig, axes = plt.subplots(1, 3, figsize=(10, 4.2))
+    fig.suptitle(titre, x=0.02, ha="left", fontsize=13, fontweight="bold", y=0.985)
+    fig.text(0.02, 0.905, sous_titre, va="top", fontsize=9.5, color=GRIS)
+    fig.subplots_adjust(top=0.70, left=0.07, right=0.98, bottom=0.15, wspace=0.32)
+    return fig, axes
+
+
+def f16_banc_erreur():
+    h = banc_histoires()
+    fig, axes = trois_panneaux(
+        "L'erreur sur les films jamais vus, pendant le fine-tuning",
+        "Un trait par essai (10 par modèle), le trait noir est la moyenne. Plus c'est bas, mieux c'est.\n"
+        "Les erreurs ne se comparent pas d'un modèle à l'autre : chacun découpe le texte à sa façon.",
+    )
+    for ax, (m, hs) in zip(axes, h.items(), strict=True):
+        for x in hs:
+            ax.plot([1, 2, 3], [e["loss_val"] for e in x[1:]], color=COULEUR[m], alpha=0.45, linewidth=1.2)
+        moy = [statistics.mean(x[i]["loss_val"] for x in hs) for i in (1, 2, 3)]
+        ax.plot(
+            [1, 2, 3],
+            moy,
+            color=TEXTE,
+            marker="o",
+            markersize=6,
+            markeredgecolor="white",
+            linewidth=2,
+            zorder=4,
+        )
+        ax.set_xticks([1, 2, 3])
+        ax.set_xlim(0.8, 3.2)
+        ax.set_xlabel("Époque")
+        virgule_y(ax, 2)
+        avant = statistics.mean(x[0]["loss_val"] for x in hs)
+        ax.set_title(f"{NOM[m]}\navant fine-tuning : {fr(avant, 2)}", fontsize=10, loc="left")
+    axes[0].set_ylabel("Erreur (loss)")
+    enregistrer(fig, "16_banc_erreur")
+
+
+def f17_banc_reglage():
+    reg = collections.defaultdict(dict)
+    for f in sorted(BANC.glob("reglage-*/reglage.json")):
+        r = json.loads(f.read_text(encoding="utf-8"))
+        reg[r["modele"]][r["lr"]] = min(e["loss_val"] for e in r["histoire"] if e["epoque"] > 0)
+    fig, axes = trois_panneaux(
+        "Le choix du learning rate, sur la validation seulement",
+        "Trois valeurs essayées par modèle, avec la même graine. Le rond plein est la valeur gardée (erreur la plus basse).\n"
+        "Le test n'a pas servi à choisir.",
+    )
+    for ax, (m, d) in zip(axes, sorted(reg.items()), strict=True):
+        lrs = sorted(d)
+        best = min(d, key=d.get)
+        ax.plot(lrs, [d[x] for x in lrs], color=COULEUR[m], linewidth=2, zorder=2)
+        for x in lrs:
+            plein = x == best
+            ax.scatter(
+                x,
+                d[x],
+                s=80 if plein else 60,
+                zorder=3,
+                linewidth=2,
+                facecolor=COULEUR[m] if plein else "white",
+                edgecolor=COULEUR[m],
+            )
+            ax.annotate(
+                fr(d[x], 3),
+                (x, d[x]),
+                textcoords="offset points",
+                xytext=(0, 9),
+                ha="center",
+                fontsize=8.5,
+                color=TEXTE,
+            )
+        ax.set_xscale("log")
+        ax.set_xticks(lrs, [f"{x:.5f}".rstrip("0").replace(".", ",") for x in lrs], fontsize=8.5)
+        ax.minorticks_off()
+        ax.set_title(NOM[m], fontsize=10, loc="left")
+        ax.set_xlabel("Learning rate")
+        lo, hi = min(d.values()), max(d.values())
+        ax.set_ylim(lo - (hi - lo) * 0.3, hi + (hi - lo) * 0.6)
+        virgule_y(ax, 3)
+    axes[0].set_ylabel("Meilleure erreur de validation")
+    enregistrer(fig, "17_banc_reglage")
+
+
 if __name__ == "__main__":
     for f in (
         f01_loss,
@@ -708,3 +803,5 @@ if __name__ == "__main__":
     if BANC.exists():
         f14_compromis()
         f15_banc()
+        f16_banc_erreur()
+        f17_banc_reglage()
