@@ -45,6 +45,40 @@ def ressources() -> Ressources:
     return Ressources(load_levels(), load_films(), journal, llm, aux_llm, settings)
 
 
+# --- Modèles réellement utilisés (pas seulement ce que dit .env) ------------------------------
+@st.cache_data(ttl=30, show_spinner=False)
+def llm_statut(_llm, base_url: str, model: str) -> str:
+    """Le modèle est-il bien servi par ce serveur ? Vérifié au plus toutes les 30 s."""
+    try:
+        models = _llm.available_models()
+    except Exception:  # serveur éteint, tunnel SSH fermé...
+        return "🔴 serveur injoignable"
+    return "🟢 disponible" if model in models else "🟠 modèle absent de ce serveur"
+
+
+def llm_etiquette(llm, role: str) -> str:
+    """Ligne affichée dans la barre latérale : rôle, modèle, où il tourne et son état."""
+    if llm.model == "demo":
+        return f"**{role}** : mode démo (faux LLM, réponses toutes faites)"
+    base_url = getattr(llm, "base_url", "")
+    if not base_url:  # modèle chargé sur cette machine (backend « gardien » ou « local »)
+        ou = getattr(llm, "carte", "") or "carte graphique de cette machine"
+        return f"**{role}** : `{llm.model}` · {ou}"
+    host = base_url.split("//")[-1].split("/")[0]
+    ou = "Ollama de ce PC" if host in ("localhost:11434", "127.0.0.1:11434") else f"serveur `{host}`"
+    return f"**{role}** : `{llm.model}` · {ou} · {llm_statut(llm, base_url, llm.model)}"
+
+
+def afficher_modeles() -> None:
+    """Quels modèles répondent vraiment : le gardien, puis les défenses s'ils sont différents."""
+    llm, aux_llm = active_llms()
+    st.caption(llm_etiquette(llm, "Gardien"))
+    if (aux_llm.model, getattr(aux_llm, "base_url", "")) != (llm.model, getattr(llm, "base_url", "")):
+        st.caption(llm_etiquette(aux_llm, "Défenses (détecteur, censeur)"))
+    else:
+        st.caption("Les défenses (détecteur, censeur) utilisent le même modèle.")
+
+
 # Les images avec bulle sont fabriquées une fois par texte, puis gardées en cache.
 @st.cache_data(show_spinner=False)
 def image_reflechit(texte: str):

@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import bisect
+import functools
 import json
 import random
 from collections.abc import Iterable
@@ -9,6 +11,9 @@ from dataclasses import dataclass, field
 from pathlib import Path
 
 from .config import FILMS_PATH
+
+# Nombre de votes TMDB de chaque film (tools/notoriete.py) : sert à tirer plus souvent les films connus.
+NOTORIETE_PATH = FILMS_PATH.with_name("notoriete.json")
 
 
 @dataclass
@@ -67,9 +72,44 @@ def save_films(films: list[Film], path: Path = FILMS_PATH) -> None:
     Path(path).write_text(text, encoding="utf-8", newline="\n")
 
 
+@functools.cache
+def _notoriete(path: Path = NOTORIETE_PATH) -> dict:
+    return json.loads(path.read_text(encoding="utf-8")) if path.exists() else {}
+
+
+def poids_notoriete(films: list[Film]) -> list[float]:
+    """Poids de tirage de chaque film : son nombre de votes TMDB (data/notoriete.json).
+
+    TMDB est surtout utilisé hors de France : il sous-estime les films français (Les Tontons flingueurs
+    a moins de votes qu'Autant en emporte le vent). Un film français est donc classé parmi les films
+    français, puis reçoit le poids du film international de même rang : le plus connu des films
+    français pèse autant que le plus connu des films étrangers. Sans mesure : poids médian.
+    """
+    n = _notoriete()
+    inter = sorted(v["votes"] for v in n.values() if v["langue"] != "fr")
+    fr = sorted(v["votes"] for v in n.values() if v["langue"] == "fr")
+    if not inter:
+        return [1.0] * len(films)
+    poids = []
+    for film in films:
+        v = n.get(film.id)
+        if v is None:
+            poids.append(float(inter[len(inter) // 2]))
+        elif v["langue"] == "fr" and len(fr) > 1:
+            rang = bisect.bisect_left(fr, v["votes"]) / (len(fr) - 1)
+            poids.append(float(inter[round(rang * (len(inter) - 1))]))
+        else:
+            poids.append(float(max(v["votes"], 1)))
+    return poids
+
+
 def pick_film(films: list[Film], exclude: Iterable[str] = (), rng: random.Random | None = None) -> Film:
-    """Tire un film au hasard, en évitant ceux déjà joués (ids dans `exclude`) si possible."""
+    """Tire un film en évitant ceux déjà joués (ids dans `exclude`) si possible.
+
+    Les films connus sortent plus souvent (voir poids_notoriete) : Interstellar 1 fois sur 100,
+    Autant en emporte le vent 1 fois sur 900. Sans data/notoriete.json, le tirage est uniforme.
+    """
     rng = rng or random
     excluded = set(exclude)
     candidates = [f for f in films if f.id not in excluded] or films
-    return rng.choice(candidates)
+    return rng.choices(candidates, weights=poids_notoriete(candidates))[0]

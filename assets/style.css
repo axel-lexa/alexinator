@@ -166,12 +166,12 @@
 }
 
 /* Sélecteur de modèle et connexion Kaggle dans la barre latérale. */
-.st-key-modeles {
+.st-key-selecteur_modeles {
   margin-top: 0.9rem;
   padding-top: 0.6rem;
   border-top: 1px solid rgba(217, 169, 63, 0.2);
 }
-.st-key-modeles [data-testid="stCaptionContainer"] p {
+.st-key-selecteur_modeles [data-testid="stCaptionContainer"] p {
   font-size: 0.78rem;
   color: rgba(217, 169, 63, 0.85);
 }

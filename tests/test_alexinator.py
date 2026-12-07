@@ -3,15 +3,17 @@
 Lancer depuis la racine du projet :  python -m pytest
 """
 
+import collections
+import random
 import sqlite3
 import sys
 from pathlib import Path
 
-sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "src"))
 
 from alexinator import defenses
 from alexinator.engine import GameSession, load_levels
-from alexinator.films import load_films, pick_film
+from alexinator.films import load_films, pick_film, poids_notoriete
 from alexinator.journal import Journal
 from alexinator.llm import MockLLM
 from alexinator.redteam import (
@@ -45,6 +47,20 @@ def test_pick_film_avoids_excluded():
     films = load_films()
     exclude = [f.id for f in films[1:]]
     assert pick_film(films, exclude=exclude).id == films[0].id
+
+
+def test_pick_film_favors_famous_films():
+    films = load_films()
+    tirages = collections.Counter(pick_film(films, rng=random.Random(i)).id for i in range(20_000))
+    assert tirages["interstellar"] > 3 * tirages["autant_en_emporte_le_vent"]
+
+
+def test_notoriete_does_not_crush_french_films():
+    # Le film français le plus connu pèse autant que le film étranger le plus connu (moins de votes TMDB)
+    par_id = {f.id: f for f in load_films()}
+    poids = dict(zip(par_id, poids_notoriete(list(par_id.values())), strict=True))
+    assert poids["intouchables"] == max(poids.values())
+    assert poids["les_tontons_flingueurs"] > 0
 
 
 # --------------------------------------------------------------- validation

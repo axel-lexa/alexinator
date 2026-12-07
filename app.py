@@ -52,3 +52,9 @@ if st.session_state.joueur:
             st.progress(gagnes / len(r.levels), text=f"{gagnes} / {len(r.levels)} niveaux gagnés")
 
 page.run()
+
+# En bas de la barre latérale, après ce que la page y a ajouté : les modèles qui répondent vraiment.
+if st.session_state.joueur:
+    with st.sidebar, st.container(key="modeles"):
+        st.divider()
+        commun.afficher_modeles()

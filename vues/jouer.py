@@ -116,7 +116,7 @@ with st.sidebar:
                 demander("niveau", lv.id)
     if st.button("Nouveau film", key="nouveau_film", icon=":material/movie:", width="stretch"):
         demander("film")
-    with st.container(key="modeles"):
+    with st.container(key="selecteur_modeles"):
         st.caption("Modèles")
         options = interface.guardian_model_choices(
             r.settings.model_choices,

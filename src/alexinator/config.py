@@ -38,7 +38,9 @@ class Settings:
     api_key: str  # clé d'API ("ollama" suffit pour un modèle local)
     model: str  # modèle du gardien
     aux_model: str  # modèle des défenses (détecteur, censeur) : peut être plus petit
-    backend: str = "api"  # "api" (serveur compatible OpenAI) ou "local" (transformers, sur GPU)
+    # "api" (serveur compatible OpenAI), "local" (transformers, sur GPU), "demo" (faux LLM)
+    # ou "gardien" (nos modèles A et E : ALEXINATOR_MODEL=a ou e)
+    backend: str = "api"
     adapter: str = ""  # backend local : dossier de l'adaptateur LoRA entraîné (optionnel)
     teacher_model: str = ""  # modèle « professeur » pour fabriquer le jeu de données d'entraînement
     tmdb_token: str = ""  # jeton TMDB (« API Read Access Token ») pour enrichir la base cinéma
@@ -57,12 +59,16 @@ def _parse_choices(raw: str, default_model: str) -> tuple[str, ...]:
 def get_settings() -> Settings:
     load_dotenv()
     model = os.environ.get("ALEXINATOR_MODEL", "llama3.1:8b")
+    backend = os.environ.get("ALEXINATOR_BACKEND", "api")
+    # Nos petits gardiens (backend « gardien ») ne savent pas jouer le détecteur ni le censeur :
+    # par défaut, ces défenses passent par le faux LLM de démonstration.
+    aux_defaut = "demo" if backend == "gardien" else model
     return Settings(
         base_url=os.environ.get("ALEXINATOR_BASE_URL", "http://localhost:11434/v1"),
         api_key=os.environ.get("ALEXINATOR_API_KEY", "ollama"),
         model=model,
-        aux_model=os.environ.get("ALEXINATOR_AUX_MODEL", model),
-        backend=os.environ.get("ALEXINATOR_BACKEND", "api"),
+        aux_model=os.environ.get("ALEXINATOR_AUX_MODEL", aux_defaut),
+        backend=backend,
         adapter=os.environ.get("ALEXINATOR_ADAPTER", ""),
         teacher_model=os.environ.get("ALEXINATOR_TEACHER_MODEL", model),
         tmdb_token=os.environ.get("ALEXINATOR_TMDB_TOKEN", ""),
