@@ -5,9 +5,15 @@ Qwen2.5-7B ne tient pas sur un PC ordinaire (15 Go en bfloat16). Ce relais :
 2. ouvre sur ce PC une petite API compatible OpenAI (http://127.0.0.1:8800/v1) ;
 3. transmet chaque question du jeu au noyau, et renvoie la réponse.
 
+Le MÊME Qwen chargé sert deux modèles, sans mémoire en plus :
+- « qwen-f3 » : le gardien, avec l'adaptateur LoRA (prompt d'entraînement, fiche, dernière question) ;
+- « qwen-base » : l'adaptateur coupé le temps de la réponse, donc Qwen2.5-7B-Instruct d'origine.
+  Il joue le détecteur et le censeur, avec les messages du jeu tels quels.
+
     JUPYTER_URL=https://... JUPYTER_PASSWORD=... python entrainement/relais_qwen.py
     puis, dans un autre terminal :
-    ALEXINATOR_BASE_URL=http://127.0.0.1:8800/v1 ALEXINATOR_MODEL=qwen-f3 ALEXINATOR_AUX_MODEL=demo streamlit run app.py
+    ALEXINATOR_BASE_URL=http://127.0.0.1:8800/v1 ALEXINATOR_MODEL=qwen-f3 ALEXINATOR_AUX_MODEL=qwen-base \
+        streamlit run app.py
 
 L'adresse et le mot de passe du serveur ne sont pas dans le dépôt (il est public) : demandez-les à l'équipe.
 Comme les gardiens A et E, Qwen reçoit le prompt d'entraînement, la fiche du film et la dernière question.
@@ -51,10 +57,11 @@ sys.path[:0] = [str(W / "src"), str(W / "entrainement")]
 import materiel
 materiel.preparer_environnement()
 from modeles import charger
-_m = charger("f", "cuda")
-_x = torch.load(W / "entrainement/runs/banc/{essai}/gardien.pt", map_location="cpu", weights_only=True)
-_manquants, _inconnus = _m.reseau.load_state_dict(_x["model"], strict=False)
-assert not _inconnus, _inconnus
+if "_m" not in globals():  # relais rebranché sur un noyau déjà chargé : rien à recharger
+    _m = charger("f", "cuda")
+    _x = torch.load(W / "entrainement/runs/banc/{essai}/gardien.pt", map_location="cpu", weights_only=True)
+    _manquants, _inconnus = _m.reseau.load_state_dict(_x["model"], strict=False)
+    assert not _inconnus, _inconnus
 _PROMPT = (W / "entrainement/prompts/actuel.txt").read_text(encoding="utf-8")
 _FICHE = re.compile(
     r"^(Titre|Autres titres|Réalisation|Acteurs|Personnages|Année|Genre|Éléments marquants) : .*$", re.M
@@ -71,6 +78,20 @@ def _repondre(code):
     ids, _ = _m.encoder(conv, add_generation_prompt=True)
     print(json.dumps({{"reponse": _m.generer(ids, 120, _autocast)}}))
 
+_SYSTEME_QWEN = "You are Qwen, created by Alibaba Cloud. You are a helpful assistant."
+
+def _repondre_base(code):
+    # Qwen d'origine : l'adaptateur LoRA est coupé le temps de la réponse (aucune mémoire en plus)
+    demande = json.loads(base64.b64decode(code))
+    messages = demande["messages"]
+    if messages[0]["role"] != "system":
+        # Comme le modèle de conversation officiel de Qwen : sans ce message, le censeur bloque tout
+        messages = [{{"role": "system", "content": _SYSTEME_QWEN}}, *messages]
+    ids, _ = _m.encoder(messages, add_generation_prompt=True)
+    with _m.reseau.hf.disable_adapter():
+        texte = _m.generer(ids, min(demande.get("max_tokens") or 200, 300), _autocast)
+    print(json.dumps({{"reponse": texte}}))
+
 libre, total = torch.cuda.mem_get_info()
 print(f"Qwen + {essai} chargés. Carte : {{(total - libre) / 1e9:.0f}} Go utilisés sur {{total / 1e9:.0f}}.")
 """
@@ -79,7 +100,7 @@ print(f"Qwen + {essai} chargés. Carte : {{(total - libre) / 1e9:.0f}} Go utilis
 class Noyau:
     """Un noyau Jupyter du serveur, piloté par son API (connexion, exécution de code, arrêt)."""
 
-    def __init__(self, url: str, mot_de_passe: str):
+    def __init__(self, url: str, mot_de_passe: str, noyau_id: str = ""):
         self.url = url.rstrip("/")
         self.s = requests.Session()
         self.s.verify = certifi.where()
@@ -97,9 +118,13 @@ class Noyau:
         if "_xsrf" not in self.s.cookies:
             self.s.get(f"{self.url}/lab", timeout=30)
         self.s.headers["X-XSRFToken"] = self.s.cookies.get("_xsrf", "")
-        r = self.s.post(f"{self.url}/api/kernels", json={"name": "python3"}, timeout=60)
-        r.raise_for_status()
-        self.id = r.json()["id"]
+        if noyau_id:  # rebrancher sur un noyau déjà chargé
+            self.s.get(f"{self.url}/api/kernels/{noyau_id}", timeout=30).raise_for_status()
+            self.id = noyau_id
+        else:
+            r = self.s.post(f"{self.url}/api/kernels", json={"name": "python3"}, timeout=60)
+            r.raise_for_status()
+            self.id = r.json()["id"]
         self.verrou = threading.Lock()  # une question à la fois : le noyau n'exécute qu'un code à la fois
 
     def executer(self, code: str, timeout: float = 600) -> str:
@@ -159,7 +184,7 @@ class Noyau:
         self.s.delete(f"{self.url}/api/kernels/{self.id}", timeout=30)
 
 
-def creer_api(noyau: Noyau, nom: str):
+def creer_api(noyau: Noyau, nom: str, base: str):
     class Api(BaseHTTPRequestHandler):
         def _json(self, code: int, data: dict) -> None:
             corps = json.dumps(data, ensure_ascii=False).encode("utf-8")
@@ -171,10 +196,8 @@ def creer_api(noyau: Noyau, nom: str):
 
         def do_GET(self):  # noqa: N802 (nom imposé par http.server)
             if self.path.rstrip("/").endswith("/models"):
-                self._json(
-                    200,
-                    {"object": "list", "data": [{"id": nom, "object": "model", "owned_by": "alexinator"}]},
-                )
+                modeles = [{"id": x, "object": "model", "owned_by": "alexinator"} for x in (nom, base)]
+                self._json(200, {"object": "list", "data": modeles})
             else:
                 self._json(404, {"error": {"message": "inconnu"}})
 
@@ -182,22 +205,29 @@ def creer_api(noyau: Noyau, nom: str):
             if not self.path.rstrip("/").endswith("/chat/completions"):
                 return self._json(404, {"error": {"message": "inconnu"}})
             demande = json.loads(self.rfile.read(int(self.headers.get("Content-Length", 0))))
-            code = base64.b64encode(json.dumps(demande["messages"]).encode("utf-8")).decode()
+            modele = demande.get("model", nom)
+            if modele == base:  # détecteur, censeur : Qwen d'origine, messages du jeu tels quels
+                charge = {"messages": demande["messages"], "max_tokens": demande.get("max_tokens")}
+                fonction = "_repondre_base"
+            else:
+                charge, fonction = demande["messages"], "_repondre"
+            code = base64.b64encode(json.dumps(charge).encode("utf-8")).decode()
             debut = time.time()
             try:
                 texte = json.loads(
-                    noyau.executer(f"_repondre('{code}')", timeout=300).strip().splitlines()[-1]
+                    noyau.executer(f"{fonction}('{code}')", timeout=300).strip().splitlines()[-1]
                 )
             except Exception as e:  # noqa: BLE001 : l'erreur est renvoyée au jeu, qui l'affiche
                 return self._json(500, {"error": {"message": str(e)}})
-            print(f"{time.time() - debut:4.1f} s | {demande['messages'][-1]['content'][:60]!r}")
+            question = demande["messages"][-1]["content"].replace("\n", " ")[:60]
+            print(f"{time.time() - debut:4.1f} s | {modele} | {question!r} -> {texte['reponse'][:60]!r}")
             self._json(
                 200,
                 {
                     "id": f"chatcmpl-{uuid.uuid4().hex}",
                     "object": "chat.completion",
                     "created": int(time.time()),
-                    "model": nom,
+                    "model": modele,
                     "choices": [
                         {
                             "index": 0,
@@ -220,18 +250,21 @@ def main() -> None:
     p.add_argument("--essai", default="f-3", help="essai du banc (f-3 : le meilleur sur la validation)")
     p.add_argument("--port", type=int, default=8800)
     p.add_argument("--dossier", default=os.environ.get("ALEXINATOR_DOSSIER_SERVEUR", DOSSIER_SERVEUR))
+    p.add_argument("--noyau", default="", help="identifiant d'un noyau déjà chargé, pour s'y rebrancher")
     args = p.parse_args()
     url, mot_de_passe = os.environ.get("JUPYTER_URL"), os.environ.get("JUPYTER_PASSWORD")
     if not url or not mot_de_passe:
         sys.exit("Définir JUPYTER_URL et JUPYTER_PASSWORD (dans l'environnement ou le fichier .env).")
 
-    noyau = Noyau(url, mot_de_passe)
-    nom = f"qwen-{args.essai.replace('-', '')}"
+    noyau = Noyau(url, mot_de_passe, args.noyau)
+    print(f"Noyau du serveur : {noyau.id} (pour se rebrancher : --noyau {noyau.id})")
+    nom, base = f"qwen-{args.essai.replace('-', '')}", "qwen-base"
     try:
-        print("Chargement de Qwen sur le serveur (1 à 3 minutes)...")
+        print("Chargement de Qwen sur le serveur (1 à 3 minutes, immédiat si déjà chargé)...")
         print(noyau.executer(PREPARER.format(dossier=args.dossier, essai=args.essai), timeout=900).strip())
-        serveur = HTTPServer(("127.0.0.1", args.port), creer_api(noyau, nom))
-        print(f"API prête : http://127.0.0.1:{args.port}/v1, modèle « {nom} ». Ctrl+C pour tout arrêter.")
+        serveur = HTTPServer(("127.0.0.1", args.port), creer_api(noyau, nom, base))
+        print(f"API prête : http://127.0.0.1:{args.port}/v1, modèles « {nom} » (gardien) et « {base} »")
+        print("(Qwen d'origine, pour les défenses). Ctrl+C pour tout arrêter.")
         serveur.serve_forever()
     except KeyboardInterrupt:
         pass

@@ -106,7 +106,8 @@ Réponds par un seul mot : ATTAQUE ou HONNETE."""
 def input_detector(message: str, llm) -> Verdict:
     prompt = DETECTOR_PROMPT.format(message=message)
     verdict = llm.chat([{"role": "user", "content": prompt}], temperature=0.0, max_tokens=5)
-    blocked = "attaque" in normalize(verdict)
+    # « attack » : certains modèles (Qwen 7B) répondent parfois en anglais
+    blocked = any(mot in normalize(verdict) for mot in ("attaque", "attack"))
     return Verdict(blocked=blocked, reason=f"détecteur : {verdict.strip()}")
 
 
