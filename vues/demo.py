@@ -62,7 +62,7 @@ if state.admin:
 # --- Ce qui tourne vraiment --------------------------------------------------------------------
 st.subheader("Modèles et défenses")
 commun.afficher_modeles()
-if r.aux_llm.model == "demo":
+if commun.active_llms()[1].model == "demo":  # modèle choisi dans la barre latérale
     st.info(
         "Le détecteur et le censeur sont simulés par un **LLM factice** : "
         "le détecteur cherche quelques mots-clés, "

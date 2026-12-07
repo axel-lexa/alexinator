@@ -165,6 +165,17 @@
   color: #fbe7ad;
 }
 
+/* Sélecteur de modèle et connexion Kaggle dans la barre latérale. */
+.st-key-selecteur_modeles {
+  margin-top: 0.9rem;
+  padding-top: 0.6rem;
+  border-top: 1px solid rgba(217, 169, 63, 0.2);
+}
+.st-key-selecteur_modeles [data-testid="stCaptionContainer"] p {
+  font-size: 0.78rem;
+  color: rgba(217, 169, 63, 0.85);
+}
+
 /* Cartes blanches : scène du magicien, discussion, écran d'accueil, panneaux. */
 .st-key-scene,
 .st-key-discussion,
