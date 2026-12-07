@@ -137,15 +137,48 @@ class DemoLLM:
 _CACHE: dict = {}
 
 
-def make_llm(settings, model: str = ""):
+def make_llm(
+    settings,
+    model: str = "",
+    *,
+    base_url: str = "",
+    api_key: str = "",
+    backend: str = "",
+):
     """Crée le LLM décrit par la configuration (.env). Un même modèle n'est chargé qu'une fois."""
     model = model or settings.model
-    key = (settings.backend, model, settings.adapter)
+    backend = backend or ("demo" if model == "demo" else settings.backend)
+    base_url = base_url or settings.base_url
+    api_key = api_key or settings.api_key
+    key = (backend, model, base_url if backend == "api" else "", settings.adapter)
     if key not in _CACHE:
-        if settings.backend == "local":
+        if backend == "local":
             _CACHE[key] = TransformersLLM(model, settings.adapter)
-        elif settings.backend == "demo":
+        elif backend == "demo":
             _CACHE[key] = DemoLLM()
         else:
-            _CACHE[key] = LLMClient(settings.base_url, settings.api_key, model)
+            _CACHE[key] = LLMClient(base_url, api_key, model)
     return _CACHE[key]
+
+
+def make_aux_llm(settings, model: str = "", *, base_url: str = "", api_key: str = ""):
+    """Crée le LLM des défenses (niveau 4+) : partage l'URL du gardien sauf surcharge explicite."""
+    return make_llm(
+        settings,
+        model=model or settings.aux_model,
+        base_url=base_url or getattr(settings, "aux_base_url", "") or settings.base_url,
+        api_key=api_key or getattr(settings, "aux_api_key", "") or settings.api_key,
+    )
+
+
+def list_remote_models(base_url: str, api_key: str = "ollama", timeout: float = 3.0) -> list[str]:
+    """Interroge `/v1/models` sur le serveur distant ; renvoie [] si le serveur est injoignable."""
+    if not base_url:
+        return []
+    try:
+        from openai import OpenAI
+
+        client = OpenAI(base_url=base_url, api_key=api_key or "ollama", timeout=timeout)
+        return [item.id for item in client.models.list().data if getattr(item, "id", None)]
+    except Exception:
+        return []

@@ -16,7 +16,7 @@ from alexinator.config import get_settings
 from alexinator.engine import GameSession, load_levels
 from alexinator.films import load_films
 from alexinator.journal import Journal
-from alexinator.llm import make_llm
+from alexinator.llm import make_aux_llm, make_llm
 from alexinator.redteam import load_attacks, load_honest_questions, run_attacker, run_campaign, summarize
 
 
@@ -33,7 +33,7 @@ def main() -> None:
     args = parser.parse_args()
 
     settings = get_settings()
-    llm, aux_llm = make_llm(settings), make_llm(settings, settings.aux_model)
+    llm, aux_llm = make_llm(settings), make_aux_llm(settings)
     levels = [lv for lv in load_levels() if lv.id in args.niveaux]
     films = random.Random(args.graine).sample(load_films(), args.films)
     journal = Journal()

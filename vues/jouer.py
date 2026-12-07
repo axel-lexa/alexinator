@@ -116,6 +116,40 @@ with st.sidebar:
                 demander("niveau", lv.id)
     if st.button("Nouveau film", key="nouveau_film", icon=":material/movie:", width="stretch"):
         demander("film")
+    with st.container(key="modeles"):
+        st.caption("Modèles")
+        options = interface.guardian_model_choices(
+            r.settings.model_choices,
+            state.remote_models,
+            state.llm_model,
+            state.llm_aux_model,
+        )
+        choisi = st.selectbox(
+            "Gardien actif",
+            options=options,
+            index=options.index(state.llm_model),
+            help="Changement en direct sans perdre la discussion en cours.",
+        )
+        if choisi != state.llm_model:
+            state.llm_model = choisi
+            if choisi != "demo" and state.llm_backend == "demo":
+                state.llm_backend = "api"
+            commun.sync_game_llms()
+            st.rerun()
+        st.caption(f"🛡️ Défense (niv. 4+) : `{state.llm_aux_model}`")
+        with st.expander("Serveur Kaggle / API", expanded=False):
+            url_saisie = st.text_input("URL API (/v1)", value=state.llm_base_url)
+            cle_saisie = st.text_input("Clé API", value=state.llm_api_key, type="password")
+            aux_saisie = st.text_input("Modèle défense (niv. 4+)", value=state.llm_aux_model)
+            if st.button("Connecter & actualiser", width="stretch"):
+                state.llm_api_key = cle_saisie.strip() or "ollama"
+                state.llm_aux_model = aux_saisie.strip() or state.llm_aux_model
+                trouves = commun.refresh_remote_models(url_saisie, state.llm_api_key)
+                if trouves:
+                    st.toast(f"{len(trouves)} modèle(s) détecté(s) sur le serveur", icon="🔗")
+                    st.rerun()
+                else:
+                    st.warning("Serveur injoignable ou /v1/models vide.")
 
 
 # --- En-tête : niveau, défenses actives, messages restants ------------------------------------
@@ -125,6 +159,14 @@ with st.container(key="entete"):
     with st.container(horizontal=True, gap="small"):
         for badge in interface.badges_niveau(level):
             st.badge(badge.label, icon=badge.icon, color=badge.color)
+    modele_actif = "demo" if state.llm_model == "demo" or state.llm_backend == "demo" else state.llm_model
+    info_modele = f"🤖 Gardien : `{modele_actif}`"
+    if any(d in level.defenses for d in ("input_detector", "censor")):
+        aux_actif = (
+            "demo" if state.llm_backend == "demo" and not r.settings.aux_base_url else state.llm_aux_model
+        )
+        info_modele += f" · 🛡️ Défense : `{aux_actif}`"
+    st.caption(info_modele)
     restants = game.messages_left
     st.progress(
         restants / level.max_messages,

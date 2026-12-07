@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import re
 from dataclasses import dataclass
+from urllib.parse import urlsplit
 
 from .engine import Level, TurnResult
 
@@ -175,3 +176,34 @@ def verifier_pseudo(pseudo: str) -> str | None:
 def echapper(texte: str) -> str:
     """Texte saisi par un joueur, affiché tel quel dans du Markdown (sans gras, liens, titres...)."""
     return re.sub(r"([\\`*_{}\[\]()#+\-.!|<>~:$])", r"\\\1", texte)
+
+
+DEFAULT_KAGGLE_GUARDIANS = ("alexinator-f", "alexinator-a", "alexinator-e")
+
+
+def normalize_api_url(url: str) -> str:
+    """Nettoie l'URL d'API saisie (ajoute `/v1` si aucun chemin n'est précisé)."""
+    cleaned = url.strip().rstrip("/")
+    if not cleaned:
+        return ""
+    parsed = urlsplit(cleaned)
+    if parsed.scheme and not parsed.path.strip("/"):
+        return f"{cleaned}/v1"
+    return cleaned
+
+
+def guardian_model_choices(
+    configured: tuple[str, ...] = (),
+    remote: list[str] | tuple[str, ...] = (),
+    current: str = "",
+    aux_model: str = "",
+) -> list[str]:
+    """Liste ordonnée et dédupliquée des modèles de gardien sélectionnables dans l'interface."""
+    candidates = [
+        *[m for m in remote if m != aux_model],
+        *configured,
+        *DEFAULT_KAGGLE_GUARDIANS,
+        current,
+        "demo",
+    ]
+    return list(dict.fromkeys(m for m in candidates if m))
