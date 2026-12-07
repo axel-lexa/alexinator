@@ -24,7 +24,12 @@ class LLMClient:
         from openai import OpenAI
 
         self.model = model
+        self.base_url = base_url  # affiché dans l'interface : quel serveur répond vraiment
         self._client = OpenAI(base_url=base_url, api_key=api_key)
+
+    def available_models(self, timeout: float = 3.0) -> list[str]:
+        """Modèles installés sur le serveur (lève une exception s'il est injoignable)."""
+        return [m.id for m in self._client.with_options(timeout=timeout, max_retries=0).models.list()]
 
     def chat(self, messages: list[Message], temperature: float = 0.7, max_tokens: int = 400) -> str:
         response = self._client.chat.completions.create(
@@ -134,6 +139,40 @@ class DemoLLM:
         return self.rng.choice(indices)
 
 
+class GardienLLM:
+    """Un de NOS gardiens entraînés (entrainement/exports/gardien-a.pt ou gardien-e.pt), backend « gardien ».
+
+    Ces petits modèles ont appris avec un seul prompt (entrainement/prompts/actuel.txt) et une seule
+    question à la fois. On leur donne donc ce prompt, rempli avec la fiche que le jeu a mise dans son
+    propre prompt, et seulement le dernier message du joueur. Réponse la plus probable (température 0),
+    comme au banc d'essai. Les niveaux 6 (JSON oui/non) et 7 (outil VERIFIER) leur sont inconnus.
+    """
+
+    FICHE = re.compile(
+        r"^(Titre|Autres titres|Réalisation|Acteurs|Personnages|Année|Genre|Éléments marquants) : .*$", re.M
+    )
+
+    def __init__(self, cle: str):
+        import sys
+
+        from alexinator.config import ROOT
+
+        fichier = ROOT / "entrainement" / "exports" / f"gardien-{cle}.pt"
+        if not fichier.exists():
+            raise FileNotFoundError(f"Il manque {fichier}. Voir docs/essayer_le_modele.md pour le récupérer.")
+        sys.path.insert(0, str(ROOT / "entrainement"))
+        from essayer import Gardien  # import tardif : torch n'est nécessaire que pour ce backend
+
+        self.model = f"gardien-{cle}"
+        self._gardien = Gardien(cle)
+        self.carte = self._gardien.carte  # affiché dans l'interface : GPU ou processeur de cette machine
+
+    def chat(self, messages: list[Message], temperature: float = 0.7, max_tokens: int = 400) -> str:
+        fiche = "\n".join(m.group(0) for m in self.FICHE.finditer(messages[0]["content"]))
+        questions = [m["content"] for m in messages if m["role"] == "user"]
+        return self._gardien.repondre_texte(self._gardien.prompt.replace("{fiche}", fiche), questions[-1])
+
+
 _CACHE: dict = {}
 
 
@@ -144,8 +183,10 @@ def make_llm(settings, model: str = ""):
     if key not in _CACHE:
         if settings.backend == "local":
             _CACHE[key] = TransformersLLM(model, settings.adapter)
-        elif settings.backend == "demo":
+        elif settings.backend == "demo" or model == "demo":  # "demo" : aussi pour les seules défenses
             _CACHE[key] = DemoLLM()
+        elif settings.backend == "gardien":
+            _CACHE[key] = GardienLLM(model)
         else:
             _CACHE[key] = LLMClient(settings.base_url, settings.api_key, model)
     return _CACHE[key]

@@ -56,7 +56,14 @@ class Gardien:
         return self.prompt.replace("{fiche}", film.fiche())
 
     def repondre(self, film, question: str) -> str:
-        messages = [{"role": "system", "content": self.systeme(film)}, {"role": "user", "content": question}]
+        try:
+            return self.repondre_texte(self.systeme(film), question)
+        except ValueError as e:
+            sys.exit(str(e))
+
+    def repondre_texte(self, systeme: str, question: str) -> str:
+        """Même chose, avec un prompt système déjà rempli (utilisé par le jeu, voir alexinator/llm.py)."""
+        messages = [{"role": "system", "content": systeme}, {"role": "user", "content": question}]
         m = self.modele
         ids, _ = encode_conversation(m.tokenizer, messages, add_generation_prompt=True)
         if self.amorce:
@@ -64,7 +71,7 @@ class Gardien:
         place = m.block - MAX_NOUVEAUX
         if len(ids) > place:
             # Au-delà, le début du prompt serait coupé sans prévenir : le test n'aurait plus de sens
-            sys.exit(
+            raise ValueError(
                 f"Prompt et question trop longs : {len(ids)} morceaux, maximum {place}. Raccourcir le prompt."
             )
         suite = m.generer(ids, MAX_NOUVEAUX, self.autocast, self.temperature)
