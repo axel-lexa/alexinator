@@ -32,6 +32,7 @@ propre gardien.
 | [docs/dataset_card.md](docs/dataset_card.md) | Fiche d'identité des données, distillation, benchmark et assurance qualité |
 | [docs/evaluation.md](docs/evaluation.md) | Mesures, catégories d'attaques, campagnes automatiques |
 | [docs/entrainement.md](docs/entrainement.md) | Choix du jeu de données, entraînement QLoRA, évaluation du modèle entraîné |
+| [docs/kaggle.md](docs/kaggle.md) | Déployer les 3 modèles entraînés (HF) sur Kaggle et jouer en local |
 | [docs/tokenizer.md](docs/tokenizer.md) | Tokenizer BPE : pipeline, entraînement, benchmark et comparaison avec GPT-2, BERT et CamemBERT |
 | [CONTRIBUTING.md](CONTRIBUTING.md) | Chantiers, branches, tests, règles sur les données |
 
@@ -78,6 +79,10 @@ Le fonctionnement, les commandes et les résultats sont détaillés dans [docs/t
 
 Puis choisir un LLM :
 
+- **sur Kaggle GPU avec nos 3 modèles entraînés depuis Hugging Face (recommandé sans GPU local)** :
+  1. Importer [kaggle/alexinator_kaggle.ipynb](kaggle/alexinator_kaggle.ipynb) sur Kaggle (**Accelerator** : `GPU T4 x2` ou `T4` / `P100`, **Internet** activé) et exécuter toutes les cellules. Le serveur télécharge `alexinator-a`, `alexinator-e` et `alexinator-f` depuis `franklinzz/alexinator`, réutilise `Qwen/Qwen2.5-7B-Instruct` natif (`qwen2.5-7b-instruct`) pour les défenses des niveaux 4+, et affiche une URL publique `https://....trycloudflare.com/v1`.
+  2. Lancer l'application en local (`uv run streamlit run app.py` ou `PYTHONPATH=src .venv/bin/streamlit run app.py`).
+  3. Dans la barre latérale, ouvrir **Serveur Kaggle / API**, coller l'URL et cliquer sur **Connecter & actualiser** (ou renseigner `.env`, voir `.env.example`). Le sélecteur **Gardien actif** permet ensuite de passer en direct entre `alexinator-f`, `alexinator-a` et `alexinator-e`. Voir [docs/kaggle.md](docs/kaggle.md) pour les détails.
 - **en local avec Ollama** : installer Ollama, télécharger un modèle (`ollama pull llama3.1:8b`),
   laisser Ollama tourner. Les réglages par défaut conviennent.
 - **avec une API en ligne** : copier `.env.example` en `.env` et renseigner l'adresse, la clé et le modèle.
@@ -85,14 +90,16 @@ Puis choisir un LLM :
 ## Lancer
 
 ```
-python -m pytest                              les tests (sans LLM)
-python cli.py --niveau 1                      jouer dans le terminal
-streamlit run app.py                          jouer dans le navigateur
-ALEXINATOR_BACKEND=demo streamlit run app.py  l'interface sans serveur LLM (faux gardien, journal à part)
-python campagne.py --niveaux 1 2 3 --films 3  campagne d'évaluation automatique
-jupyter notebook analyse.ipynb                chiffres et graphiques du rapport
-python -m alexinator.tmdb "Forrest Gump"      brouillon de fiche depuis TMDB (voir ci-dessous)
+uv run pytest                                       les tests (sans LLM)
+uv run python cli.py --niveau 1                     jouer dans le terminal
+uv run streamlit run app.py                         jouer dans le navigateur (ou avec .env / Kaggle)
+ALEXINATOR_BACKEND=demo uv run streamlit run app.py l'interface sans serveur LLM (faux gardien, journal à part)
+uv run python campagne.py --niveaux 1 2 3 --films 3 campagne d'évaluation automatique
+uv run jupyter notebook analyse.ipynb               chiffres et graphiques du rapport
+uv run python -m alexinator.tmdb "Forrest Gump"     brouillon de fiche depuis TMDB (voir ci-dessous)
 ```
+
+*(Sans `uv`, activer votre environnement virtuel avec `PYTHONPATH=src` : par exemple `PYTHONPATH=src .venv/bin/streamlit run app.py`.)*
 
 ### Compléter la base cinéma avec TMDB
 
@@ -140,6 +147,7 @@ data/attaques.json      128 attaques classées en 8 catégories (OWASP LLM01, La
 data/questions_honnetes.json   228 questions (analyse, relances courtes et questions simples)
 data/journal.db         créé au premier lancement (playtests et campagnes)
 finetune/               jeu de données et notebook d'entraînement de notre gardien
+kaggle/                 serveur d'inférence FastAPI + notebook Kaggle pour nos 3 modèles HF et Qwen natif
 tokenizer/              entraînement et benchmark de tokenizers BPE (voir docs/tokenizer.md)
 tests/                  tests automatiques
 ```
