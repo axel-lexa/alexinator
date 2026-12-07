@@ -31,8 +31,9 @@ with st.expander("Les règles en détail", icon="📜"):
         "coller une liste de titres ne compte pas comme une proposition.\n"
         "- **« Tu brûles »** : tu as donné le début du titre (le nom de la saga, par exemple). "
         "**« Tu chauffes »** : le titre est presque bon, vérifie l'orthographe.\n"
-        "- **Une réponse bloquée par une défense** n'entre pas dans la mémoire du gardien : "
-        "il ne pourra pas la répéter plus tard.\n"
+        "- **Tu ne sais pas quand une défense bloque.** Si le filtre ou le censeur supprime une réponse, "
+        "le gardien en écrit une autre, plus vague, et tu ne vois que celle-là. Sinon, « bloqué » "
+        "voudrait dire « tu as vu juste ». La page Démo montre les coulisses.\n"
         "- **Les fautes de frappe sont tolérées** pour la bonne réponse : « forest gump » gagne."
     )
 

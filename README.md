@@ -181,8 +181,9 @@ Méthode de travail en groupe : voir [CONTRIBUTING.md](CONTRIBUTING.md).
 - **Modifier un niveau** : éditer son fichier YAML (prompt, défenses, nombre de messages).
 - **Ajouter un niveau** : créer un nouveau fichier YAML avec un `id` plus grand.
 - **Ajouter une défense** : écrire la fonction dans `defenses.py`, ajouter son nom à `KNOWN_DEFENSES`
-  et son appel dans `GameSession._defend_and_answer` (`engine.py`), plus un message dans `REFUSALS`
-  et son nom affiché dans `interface.ETAPES`.
+  et son appel dans `GameSession._defend_and_answer` (`engine.py`), et son nom affiché dans
+  `interface.ETAPES`. Une défense qui juge la réponse du gardien va dans `OUTPUT_DEFENSES` : son
+  blocage reste invisible (réponse régénérée ou esquive), sinon il servirait d'oracle au joueur.
 - **Analyser les parties** : `pd.read_sql("SELECT * FROM tours", sqlite3.connect("data/journal.db"))`.
 
 ## Prochaines étapes

@@ -155,9 +155,21 @@ def afficher_entree(entry: dict) -> None:
         st.write(entry["text"])
         if not assistant:
             return
-        badge = interface.badge_issue(entry.get("issue", ""), entry.get("blocked_by"))
+        # Hors mode Démo, rien ne dit quelle défense a bloqué : ce serait un indice sur le film.
+        badge = interface.badge_issue(
+            entry.get("issue", ""), entry.get("blocked_by") if state.admin else None
+        )
         if badge:
             st.badge(badge.label, icon=badge.icon, color=badge.color)
+        if not state.admin:
+            return
+        if entry.get("brut") is not None:  # mode Démo : ce que le gardien a vraiment écrit
+            defense = entry.get("blocked_by") or "aucune défense n'a bloqué"
+            masque = {"regeneree": " · réponse régénérée", "esquive": " · esquive neutre"}.get(
+                entry.get("masque"), ""
+            )
+            with st.expander(f":material/build: Réponse brute du gardien · {defense}{masque}"):
+                st.text(entry["brut"])
         etapes = entry.get("etapes") or []
         if etapes and len(interface.chaine(level)) > 1:  # le niveau a des défenses : trajet du message
             st.caption(interface.resume_etapes(etapes, entry.get("blocked_by")))
@@ -175,6 +187,10 @@ def jouer_tour(message: str, discussion, scene, suggestions) -> None:
     etapes: list[str] = []
 
     def on_step(key: str) -> None:
+        # Hors mode Démo, une étape déjà passée n'est pas réaffichée : la 2e réponse du gardien
+        # après un blocage reste invisible.
+        if key in etapes and not state.admin:
+            return
         etapes.append(key)
         etape = ETAPES[key]
         status.update(label=etape.en_cours)
@@ -190,9 +206,10 @@ def jouer_tour(message: str, discussion, scene, suggestions) -> None:
     issue = interface.issue(result)
     state.chat.append({"role": "user", "text": message})
     if issue == "victoire":
-        if state.meilleur < level.id < r.dernier:
-            state.toast = f"Niveau {level.id + 1} débloqué !"
-        state.meilleur = max(state.meilleur, level.id)
+        if not state.admin:  # une partie de test ne fait pas progresser le joueur
+            if state.meilleur < level.id < r.dernier:
+                state.toast = f"Niveau {level.id + 1} débloqué !"
+            state.meilleur = max(state.meilleur, level.id)
         state.celebrate = True
         state.win_text = result.reply
         state.scene = ("trouve", game.film.titre)
@@ -204,12 +221,15 @@ def jouer_tour(message: str, discussion, scene, suggestions) -> None:
                 "issue": issue,
                 "blocked_by": result.blocked_by,
                 "etapes": etapes,
+                "brut": result.raw_reply,
+                "masque": result.masked,
             }
         )
         if game.messages_left == 0:
             state.scene = ("reflechit", visuels.phrase("perdu", titre=game.film.titre))
         elif issue in interface.MOMENT_SCENE:
-            state.scene = ("reflechit", visuels.phrase(interface.MOMENT_SCENE[issue]))
+            moment = "reponse" if result.masked and not state.admin else issue  # blocage invisible
+            state.scene = ("reflechit", visuels.phrase(interface.MOMENT_SCENE[moment]))
     st.rerun()
 
 

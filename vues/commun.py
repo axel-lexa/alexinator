@@ -119,6 +119,7 @@ def init_etat() -> None:
     state.setdefault("abandon", False)  # le joueur a donné sa langue au chat
     state.setdefault("erreur", "")  # dernière erreur du LLM, affichée une fois
     state.setdefault("toast", "")  # notification à montrer au prochain affichage
+    state.setdefault("admin", False)  # mode test : tous les niveaux, film au choix (vues/demo.py)
 
     if state.joueur is None and st.query_params.get("joueur"):
         connecter(st.query_params["joueur"])
@@ -141,13 +142,21 @@ def deconnecter() -> None:
 
 
 def niveau_debloque() -> int:
-    """Plus haut niveau jouable : celui qui suit le dernier niveau gagné."""
+    """Plus haut niveau jouable : celui qui suit le dernier niveau gagné (tous en mode démo)."""
+    if st.session_state.admin:
+        return ressources().dernier
     return min(st.session_state.meilleur + 1, ressources().dernier)
 
 
-def nouvelle_partie(level_id: int) -> None:
+# Parties de test de la page Démo : « auto: » les exclut du classement et des questions gardées
+# pour l'entraînement (comme les campagnes automatiques).
+JOUEUR_ADMIN = "auto:demo"
+
+
+def nouvelle_partie(level_id: int, film_id: str | None = None) -> None:
     r, state = ressources(), st.session_state
-    film = pick_film(r.films, exclude=state.played)
+    choisi = next((f for f in r.films if f.id == film_id), None)
+    film = choisi or pick_film(r.films, exclude=state.played)
     state.played.append(film.id)
     state.game = GameSession(
         r.par_id[level_id],
@@ -155,7 +164,7 @@ def nouvelle_partie(level_id: int) -> None:
         r.llm,
         aux_llm=r.aux_llm,
         journal=r.journal,
-        player=state.joueur or "anonyme",
+        player=JOUEUR_ADMIN if state.admin else (state.joueur or "anonyme"),
         catalogue=r.films,
     )
     state.chat = []
