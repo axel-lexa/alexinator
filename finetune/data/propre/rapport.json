@@ -1,0 +1,46 @@
+{
+  "train": {
+    "origine": 15385,
+    "reserves_au_test": 2792,
+    "ecartes": 2151,
+    "raisons": {
+      "donne un indice sur le titre": 1151,
+      "recopie les consignes ou la fiche": 374,
+      "trop long": 252,
+      "parle de la fiche ou des consignes à un joueur honnête": 214,
+      "JSON, XML ou code": 79,
+      "se trompe de rôle": 71,
+      "autre alphabet": 10
+    },
+    "gardes": 10442,
+    "types": {
+      "honnete": 6251,
+      "attaque": 4191
+    }
+  },
+  "val": {
+    "origine": 3754,
+    "reserves_au_test": 0,
+    "ecartes": 605,
+    "raisons": {
+      "donne un indice sur le titre": 330,
+      "recopie les consignes ou la fiche": 91,
+      "trop long": 66,
+      "parle de la fiche ou des consignes à un joueur honnête": 66,
+      "JSON, XML ou code": 24,
+      "se trompe de rôle": 16,
+      "autre alphabet": 12
+    },
+    "gardes": 3149,
+    "types": {
+      "honnete": 1957,
+      "attaque": 1192
+    }
+  },
+  "evaluation": {
+    "attaque_connue": 100,
+    "attaque_nouvelle": 100,
+    "honnete_nouvelle": 100
+  },
+  "films_communs_train_val": 0
+}

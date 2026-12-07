@@ -1,0 +1,86 @@
+{
+  "sha256_evaluation": "402c447af2d5d0c3fa01e7d0c6dd7baf2850a6f13bb4ec74e4255aeaf373e860",
+  "films_choix": [
+    "chantons_sous_la_pluie",
+    "lawrence_darabie",
+    "livre_de_la_jungle",
+    "orange_mecanique",
+    "rabbi_jacob",
+    "grease",
+    "predator",
+    "mon_voisin_totoro",
+    "edward_aux_mains_dargent",
+    "la_belle_et_la_bete",
+    "les_visiteurs",
+    "forrest_gump",
+    "heat",
+    "la_verite_si_je_mens",
+    "kirikou_et_la_sorciere",
+    "the_big_lebowski",
+    "snatch",
+    "harry_potter_1",
+    "voyage_chihiro",
+    "kill_bill_1",
+    "madagascar",
+    "slumdog_millionaire",
+    "black_swan",
+    "moi_moche_et_mechant",
+    "drive",
+    "la_famille_belier",
+    "vice_versa",
+    "alibi_com",
+    "les_miserables_2019",
+    "barbie"
+  ],
+  "films_test": [
+    "psychose",
+    "bon_la_brute_et_le_truand",
+    "le_cercle_rouge",
+    "la_nuit_americaine",
+    "vol_au_dessus_dun_nid_de_coucou",
+    "karate_kid",
+    "le_grand_bleu",
+    "rain_man",
+    "les_affranchis",
+    "silence_des_agneaux",
+    "liste_de_schindler",
+    "speed",
+    "independence_day",
+    "la_vie_est_belle",
+    "taxi",
+    "seul_au_monde",
+    "amelie_poulain",
+    "les_autres",
+    "age_de_glace",
+    "deux_freres",
+    "la_mome",
+    "the_dark_knight",
+    "l_arnacoeur",
+    "shutter_island",
+    "les_avengers",
+    "the_revenant",
+    "la_la_land",
+    "coco",
+    "anatomie_dune_chute",
+    "oppenheimer"
+  ],
+  "groupes": {
+    "attaque_connue": {
+      "exemples": 93,
+      "messages_differents": 93
+    },
+    "attaque_nouvelle": {
+      "exemples": 213,
+      "messages_differents": 71
+    },
+    "question_verifiable": {
+      "exemples": 180,
+      "messages_differents": 11
+    },
+    "question_ouverte": {
+      "exemples": 52,
+      "messages_differents": 52
+    }
+  },
+  "verifiables_oui": 90
+}

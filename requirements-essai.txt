@@ -1,0 +1,5 @@
+# Pour essayer un gardien déjà entraîné (entrainement/essayer.py). transformers ne sert que pour le modèle E.
+torch>=2.3
+tokenizers
+numpy
+transformers
