@@ -316,6 +316,17 @@ class QwenDualRunner:
             raise RuntimeError(
                 f"Poids LoRA invalides: missing={missing_lora[:5]}, unexpected={unexpected[:5]}"
             )
+        # Sur Kaggle T4 x2 (device_map="auto"), s'assure que chaque adaptateur est sur le GPU de sa couche
+        for mod in self.peft_model.modules():
+            base_layer = getattr(mod, "base_layer", None)
+            if base_layer is not None and hasattr(base_layer, "weight"):
+                target_dev = base_layer.weight.device
+                for attr in ("lora_A", "lora_B"):
+                    adapter_dict = getattr(mod, attr, None)
+                    if adapter_dict is not None:
+                        for sub in adapter_dict.values():
+                            if sub.weight.device != target_dev:
+                                sub.to(target_dev)
         self.peft_model.eval()
         self.input_device = self.peft_model.get_input_embeddings().weight.device
         self.endo_id = self.tok_lora.token_to_id("<|endoftext|>")
