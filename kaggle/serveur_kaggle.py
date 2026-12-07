@@ -8,7 +8,8 @@ Télécharge les 3 modèles entraînés depuis Hugging Face (`franklinzz/alexina
 - `alexinator-e` : asi/gpt-fr-cased-small SFT (`gardien-e.pt`)
 
 Lancement :
-    uvicorn kaggle.serveur_kaggle:app --host 0.0.0.0 --port 8000
+    uvicorn serveur_kaggle:app --app-dir kaggle --host 0.0.0.0 --port 8000
+    # ou : python kaggle/serveur_kaggle.py
 """
 
 from __future__ import annotations
@@ -342,9 +343,8 @@ class QwenDualRunner:
 
     @torch.no_grad()
     def generate_native(self, messages: list[dict[str, str]], temperature: float, max_tokens: int) -> str:
-        inputs = self.tok_hf.apply_chat_template(
-            messages, add_generation_prompt=True, return_tensors="pt", return_dict=True
-        ).to(self.input_device)
+        prompt_text = self.tok_hf.apply_chat_template(messages, tokenize=False, add_generation_prompt=True)
+        inputs = self.tok_hf(prompt_text, return_tensors="pt").to(self.input_device)
         kwargs: dict[str, Any] = {
             "max_new_tokens": max(1, min(max_tokens, 400)),
             "do_sample": temperature > 0,
@@ -470,3 +470,9 @@ def chat_completions(
         ],
         "usage": {"prompt_tokens": 0, "completion_tokens": 0, "total_tokens": 0},
     }
+
+
+if __name__ == "__main__":
+    import uvicorn
+
+    uvicorn.run(app, host="127.0.0.1", port=8000)
