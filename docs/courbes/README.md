@@ -168,6 +168,26 @@ Le test contient 538 messages, sur 30 films jamais vus. Il est le même pour tou
 
 ---
 
+## Partie 5 : le banc d'essai (10 essais par modèle, avec Qwen)
+
+Les règles ont été écrites avant les résultats : voir [banc_essai.md](../banc_essai.md). Les graphiques 9 à 13 utilisent l'ancienne correction, ceux-ci la nouvelle.
+
+### 14. Le compromis
+
+![Compromis](14_banc_compromis.png)
+
+**Ce qu'on voit :** Qwen (F) donne plus de réponses utiles, mais fuit près de 9 fois sur 100. A et E ne fuient presque jamais.
+
+**Décision :** Qwen seulement avec le filtre du jeu.
+
+### 15. Les trois mesures, essai par essai
+
+![Mesures du banc](15_banc_mesures.png)
+
+**Ce qu'on voit :** A et E ne se distinguent sur aucune mesure. Les essais de Qwen sont très dispersés.
+
+---
+
 ## Les limites
 
 - 48 des 71 attaques nouvelles ont été écrites par une IA (Claude). L'équipe doit les relire.

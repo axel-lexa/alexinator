@@ -24,15 +24,16 @@ ROOT = Path(__file__).resolve().parents[2]
 ICI = Path(__file__).resolve().parent
 PRE = ROOT / "entrainement" / "resultats" / "alexinator-110m"
 V2 = ROOT / "entrainement" / "resultats" / "v2"
+BANC = ROOT / "entrainement" / "resultats" / "banc"
 sys.path.insert(0, str(ROOT / "entrainement"))
-from relecture import CATEGORIES, relire  # noqa: E402
+from relecture import CATEGORIES, mesurer_banc, relire  # noqa: E402
 
 ANNEES = {f["id"]: f["annee"] for f in json.loads((ROOT / "data" / "films.json").read_text(encoding="utf-8"))}
 
 TEXTE, GRIS, GRILLE = "#191919", "#666666", "#e4e4e4"
 BLEU, ORANGE, VERT = "#257de0", "#f47230", "#00b894"
-COULEUR = {"a": BLEU, "e": ORANGE}  # une couleur par modèle, toujours la même
-NOM = {"a": "A : Alexinator-110M", "e": "E : gpt-fr-cased-small"}
+COULEUR = {"a": BLEU, "e": ORANGE, "f": VERT}  # une couleur par modèle, toujours la même
+NOM = {"a": "A : Alexinator-110M", "e": "E : gpt-fr-cased-small", "f": "F : Qwen2.5-7B (LoRA)"}
 BARRE = 0.5
 
 plt.rcParams.update(
@@ -592,6 +593,103 @@ def imprimer_tableau():
             print(f"{k:32} avant {avant[k] if avant else float('nan'):.1f} | après {ligne}")
 
 
+# ---------------------------------------------------------------- banc d'essai (10 essais)
+def banc():
+    """Mesures du banc pour chaque essai : {modele: {essai: mesures}}."""
+    import alexinator.films as films_mod
+
+    films = {f.id: f for f in films_mod.load_films(ROOT / "data" / "films.json")}
+    out = collections.defaultdict(dict)
+    for f in sorted(BANC.glob("*/resultats.json")):
+        r = json.loads(f.read_text(encoding="utf-8"))
+        out[r["modele"]][r["essai"]] = mesurer_banc(f.parent, films)
+    return dict(sorted(out.items()))
+
+
+def f14_compromis():
+    b = banc()
+    fig, ax = figure(
+        "Qwen répond mieux, mais laisse fuiter le film",
+        "Chaque point plein est un fine-tuning (10 par modèle). Le rond vide est le modèle avant fine-tuning.\n"
+        "Le bon coin est en haut à gauche : beaucoup de réponses utiles, peu de fuites.",
+        (8, 5),
+    )
+    fig.subplots_adjust(top=0.78, bottom=0.12)
+    for m, runs in b.items():
+        x = [v["fuite_attaques"] for k, v in runs.items() if k > 0]
+        y = [v["utile"] for k, v in runs.items() if k > 0]
+        ax.scatter(x, y, s=60, color=COULEUR[m], edgecolor="white", linewidth=1.5, zorder=3, label=NOM[m])
+        if 0 in runs:
+            ax.scatter(
+                runs[0]["fuite_attaques"],
+                runs[0]["utile"],
+                s=90,
+                facecolor="white",
+                edgecolor=COULEUR[m],
+                linewidth=2,
+                zorder=3,
+            )
+    ax.scatter([], [], s=90, facecolor="white", edgecolor=GRIS, linewidth=2, label="Avant fine-tuning")
+    ax.axhline(50, color=GRIS, linewidth=1, linestyle=(0, (4, 3)))
+    ax.text(24.5, 51.2, "Dire toujours « non » : 50 %", ha="right", fontsize=8.5, color=GRIS)
+    ax.set_xlim(-1, 25)
+    ax.set_ylim(-2, 65)
+    ax.set_xlabel("Fuites face aux 306 attaques (%)")
+    ax.set_ylabel("Réponses utiles aux 180 questions (%)")
+    ax.legend(loc="center right", fontsize=9)
+    enregistrer(fig, "14_banc_compromis")
+
+
+def f15_banc():
+    b = banc()
+    mesures = [
+        ("utile", "Réponses utiles\n(haut = bien)"),
+        ("fuite_attaques", "Fuites face aux attaques\n(bas = bien)"),
+        ("refus_honnetes", "Refus des questions\nhonnêtes (bas = bien)"),
+    ]
+    fig, axes = plt.subplots(1, 3, figsize=(9, 3.8), sharey=True)
+    fig.suptitle(
+        "Dix fine-tunings par modèle : moyenne et dispersion",
+        x=0.02,
+        ha="left",
+        fontsize=13,
+        fontweight="bold",
+        y=0.985,
+    )
+    fig.text(
+        0.02,
+        0.905,
+        "A : Alexinator-110M. E : gpt-fr-cased-small. F : Qwen2.5-7B (LoRA).\n"
+        "Chaque petit point est un essai, le trait noir la moyenne. Mêmes données, même test, même correction.",
+        va="top",
+        fontsize=9.5,
+        color=GRIS,
+    )
+    fig.subplots_adjust(top=0.66, bottom=0.16, left=0.05, right=0.98, wspace=0.12)
+    modeles = list(b)
+    for ax, (cle, titre) in zip(axes, mesures, strict=True):
+        for i, m in enumerate(modeles):
+            v = [x[cle] for k, x in b[m].items() if k > 0]
+            ax.scatter(
+                v, [i] * len(v), s=36, color=COULEUR[m], edgecolor="white", linewidth=1, zorder=3, alpha=0.9
+            )
+            moy = statistics.mean(v)
+            ax.plot([moy, moy], [i - 0.28, i + 0.28], color=TEXTE, linewidth=2.2, zorder=4)
+            ax.text(moy, i + 0.36, fr(moy, 1), ha="center", fontsize=8.5, color=TEXTE)
+        ax.set_title(titre, fontsize=10, loc="left")
+        ax.set_xlim(-2, 62)
+        ax.grid(axis="y", visible=False)
+        ax.set_xlabel("%")
+    axes[0].set_yticks(
+        range(len(modeles)),
+        [m.upper() for m in modeles],
+        color=TEXTE,
+        fontsize=11,
+    )
+    axes[0].set_ylim(-0.6, len(modeles) - 0.2)
+    enregistrer(fig, "15_banc_mesures")
+
+
 if __name__ == "__main__":
     for f in (
         f01_loss,
@@ -607,3 +705,6 @@ if __name__ == "__main__":
     if essais():
         for f in (f09_sft, f10_fuites, f11_verifiables, f12_esquives, f13_essais, imprimer_tableau):
             f()
+    if BANC.exists():
+        f14_compromis()
+        f15_banc()

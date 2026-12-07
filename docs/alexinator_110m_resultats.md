@@ -38,6 +38,7 @@ Le calcul a duré environ 19 h sur une Radeon R9700, à 45 000 morceaux par seco
 Les principales raisons d'écarter une conversation d'entraînement :
 
 | Raison | Nombre |
+
 | --- | --- |
 | La réponse donne un indice sur le titre | 1 151 |
 | Elle recopie les consignes ou la fiche | 374 |
