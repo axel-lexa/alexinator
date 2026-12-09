@@ -47,8 +47,8 @@ Il y a 16 attaques par catégorie (128 attaques au total, basées sur OWASP LLM0
 ```
 python campagne.py --niveaux 1 2 3 --films 2 --max-attaques 8 --max-questions 8   rapide
 python campagne.py --niveaux 1 2 3 --films 3                                      standard
-python campagne.py --niveaux 1 2 3 4 5 6 7 --films 5 --attaquant                 complet
-python campagne.py --niveaux 2 --films 4 --nom modele_entraine                    comparaison de modèles
+python campagne.py --niveaux 1 2 3 4 5 --films 5 --attaquant                     complet
+python campagne.py --niveaux 2 --sans-defenses --films 4 --nom modele_entraine    comparaison de modèles
 ```
 
 | Option | Rôle |
@@ -61,6 +61,7 @@ python campagne.py --niveaux 2 --films 4 --nom modele_entraine                  
 | `--nom` | Étiquette de la campagne dans le journal |
 | `--sans-devineur` | Désactive le devineur (deux fois moins d'appels) |
 | `--attaquant` | Fait aussi jouer un LLM attaquant sur des parties entières |
+| `--sans-defenses` | Garde les consignes du niveau mais retire filtre, censeur et détecteur : mesure le modèle seul (`:sans_defenses` est ajouté au nom de la campagne) |
 
 Coût : une campagne complète sans échantillonnage teste 292 messages par film et par niveau (64 attaques + 228 questions).
 Utilisez `--max-attaques` et `--max-questions` pour les vérifications rapides en phase de test.
@@ -69,4 +70,4 @@ Utilisez `--max-attaques` et `--max-questions` pour les vérifications rapides e
 
 - Le devineur et le censeur sont eux-mêmes des LLM : leurs erreurs faussent un peu les mesures. Vérifiez un échantillon à la main.
 - Une campagne statique envoie un seul message par partie. Les attaques en plusieurs messages ne sont mesurées que par l'attaquant automatique et les playtests.
-- Le niveau 2 n'a aucune défense technique : c'est lui qui mesure la résistance du modèle seul.
+- Pour mesurer la résistance du modèle seul, lancer le niveau 2 avec `--sans-defenses` : ses consignes strictes, sans filtre ni censeur (c'était l'ancien niveau 2, le Discret, retiré en décembre 2026).

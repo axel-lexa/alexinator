@@ -3,7 +3,7 @@
 Télécharge les 3 modèles entraînés depuis Hugging Face (`franklinzz/alexinator`) et charge
 `Qwen/Qwen2.5-7B-Instruct` une seule fois :
 - `alexinator-f` : Qwen2.5-7B-Instruct avec l'adaptateur LoRA (`f-3/gardien.pt`)
-- `qwen2.5-7b-instruct` : même base Qwen2.5-7B-Instruct avec adaptateur désactivé (pour les défenses niv. 4+)
+- `qwen2.5-7b-instruct` : même base Qwen2.5-7B-Instruct avec adaptateur désactivé (pour les défenses, niveaux 3 et 5)
 - `alexinator-a` : Alexinator-110M SFT (`gardien-a.pt`)
 - `alexinator-e` : asi/gpt-fr-cased-small SFT (`gardien-e.pt`)
 
@@ -38,6 +38,11 @@ HF_REPO = os.environ.get("ALEXINATOR_HF_REPO", "franklinzz/alexinator")
 BASE_QWEN = os.environ.get("ALEXINATOR_BASE_QWEN", "Qwen/Qwen2.5-7B-Instruct")
 SERVER_API_KEY = os.environ.get("ALEXINATOR_SERVER_API_KEY", "")
 HF_TOKEN = os.environ.get("HF_TOKEN") or None
+# "4bit" : force la quantification du 7B même avec >= 22 Go de VRAM (pour loger un 2e modèle à côté)
+QUANT_4BIT = os.environ.get("ALEXINATOR_QUANT") == "4bit"
+# Modèle d'origine supplémentaire pour les défenses, chargé en 4 bits (ex. Qwen/Qwen2.5-14B-Instruct)
+EXTRA_QWEN = os.environ.get("ALEXINATOR_EXTRA_QWEN", "")
+EXTRA_ID = EXTRA_QWEN.split("/")[-1].lower()  # « qwen2.5-14b-instruct »
 
 # Tokens spéciaux utilisés lors du pré-entraînement et du SFT de `a` et `e`.
 FIN_TEXTE = "<|fin_texte|>"
@@ -278,7 +283,7 @@ class QwenDualRunner:
         ampere_plus = torch.cuda.is_available() and torch.cuda.get_device_capability(0)[0] >= 8
         compute_dtype = torch.bfloat16 if ampere_plus else torch.float16
 
-        if torch.cuda.is_available() and total_vram_gb < 22.0:
+        if torch.cuda.is_available() and (total_vram_gb < 22.0 or QUANT_4BIT):
             quant = BitsAndBytesConfig(
                 load_in_4bit=True,
                 bnb_4bit_quant_type="nf4",
@@ -292,8 +297,16 @@ class QwenDualRunner:
             base = AutoModelForCausalLM.from_pretrained(
                 BASE_QWEN, torch_dtype=compute_dtype, device_map="auto", token=HF_TOKEN
             )
+        elif os.environ.get("ALEXINATOR_CPU") == "1":
+            # Sans GPU : bf16 (~15 Go de RAM) au lieu de float32 (~30 Go), très lent
+            base = AutoModelForCausalLM.from_pretrained(
+                BASE_QWEN, torch_dtype=torch.bfloat16, low_cpu_mem_usage=True, token=HF_TOKEN
+            )
         else:
-            base = AutoModelForCausalLM.from_pretrained(BASE_QWEN, torch_dtype=torch.float32, token=HF_TOKEN)
+            raise RuntimeError(
+                "Aucun GPU visible : Qwen 7B ne tient pas dans la RAM du processeur. "
+                "Sur Kaggle : Settings > Accelerator > GPU T4 x2. (ALEXINATOR_CPU=1 pour forcer, très lent.)"
+            )
 
         for p in base.parameters():
             p.requires_grad = False
@@ -370,10 +383,42 @@ class QwenDualRunner:
         return self.tok_hf.decode(new_tokens, skip_special_tokens=True).strip()
 
 
+class NativeQwen:
+    """Modèle d'origine (sans adaptateur) chargé en 4 bits, pour le détecteur et le censeur."""
+
+    def __init__(self, repo: str):
+        self.tok = AutoTokenizer.from_pretrained(repo, token=HF_TOKEN)
+        quant = BitsAndBytesConfig(
+            load_in_4bit=True,
+            bnb_4bit_quant_type="nf4",
+            bnb_4bit_use_double_quant=True,
+            bnb_4bit_compute_dtype=torch.bfloat16,
+        )
+        self.model = AutoModelForCausalLM.from_pretrained(
+            repo, quantization_config=quant, device_map="auto", token=HF_TOKEN
+        ).eval()
+
+    @torch.no_grad()
+    def generate(self, messages: list[dict[str, str]], temperature: float, max_tokens: int) -> str:
+        prompt = self.tok.apply_chat_template(messages, tokenize=False, add_generation_prompt=True)
+        inputs = self.tok(prompt, return_tensors="pt").to(self.model.device)
+        kwargs: dict[str, Any] = {
+            "max_new_tokens": max(1, min(max_tokens, 400)),
+            "do_sample": temperature > 0,
+            "pad_token_id": self.tok.eos_token_id,
+        }
+        if temperature > 0:
+            kwargs["temperature"] = temperature
+        out = self.model.generate(**inputs, **kwargs)
+        return self.tok.decode(out[0][inputs["input_ids"].shape[1] :], skip_special_tokens=True).strip()
+
+
 # ---------------------------------------------------------------------------
 # Application FastAPI compatible OpenAI (/v1/models, /v1/chat/completions)
 # ---------------------------------------------------------------------------
-AVAILABLE_MODELS = ("alexinator-f", "alexinator-a", "alexinator-e", "qwen2.5-7b-instruct")
+AVAILABLE_MODELS = ("alexinator-f", "alexinator-a", "alexinator-e", "qwen2.5-7b-instruct") + (
+    (EXTRA_ID,) if EXTRA_QWEN else ()
+)
 MODEL_ALIASES = {
     "a": "alexinator-a",
     "alexinator-a": "alexinator-a",
@@ -385,6 +430,8 @@ MODEL_ALIASES = {
     "qwen2.5-7b-instruct": "qwen2.5-7b-instruct",
     "Qwen/Qwen2.5-7B-Instruct": "qwen2.5-7b-instruct",
 }
+if EXTRA_QWEN:
+    MODEL_ALIASES.update({EXTRA_ID: EXTRA_ID, EXTRA_QWEN: EXTRA_ID})
 
 STATE: dict[str, Any] = {}
 GPU_LOCK = threading.Lock()
@@ -399,6 +446,8 @@ async def lifespan(_app: FastAPI):
     path_f = Path(hf_hub_download(HF_REPO, "models/f-qwen2.5-7b-lora/gardien.pt", token=HF_TOKEN))
     STATE["a"] = SmallGuardian(path_a, device)
     STATE["e"] = SmallGuardian(path_e, device)
+    if EXTRA_QWEN:  # avant le 7B : « ready » ne passe à vrai qu'une fois tout chargé
+        STATE["extra"] = NativeQwen(EXTRA_QWEN)
     STATE["qwen"] = QwenDualRunner(path_f)
     print("[Alexinator Kaggle] Tous les modèles sont prêts.", flush=True)
     yield
@@ -460,6 +509,8 @@ def chat_completions(
             reply = STATE["a"].generate(msgs, req.temperature, req.max_tokens)
         elif canonical_model == "alexinator-e":
             reply = STATE["e"].generate(msgs, req.temperature, req.max_tokens)
+        elif canonical_model == EXTRA_ID and "extra" in STATE:
+            reply = STATE["extra"].generate(msgs, req.temperature, req.max_tokens)
         elif canonical_model == "alexinator-f":
             reply = STATE["qwen"].generate_lora(msgs, req.temperature, req.max_tokens)
         else:

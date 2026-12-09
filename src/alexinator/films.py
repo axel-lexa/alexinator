@@ -36,7 +36,7 @@ class Film:
     def fiche(self, anonyme: bool = False) -> str:
         """Texte donné au gardien pour qu'il donne des indices exacts (et n'invente rien).
 
-        anonyme=True (niveau 7) : ni titre ni noms propres, seulement année, genre et éléments
+        anonyme=True (niveau 5) : ni titre ni noms propres, seulement année, genre et éléments
         marquants. Le gardien ne peut pas divulguer ce qu'il ne connaît pas.
         """
         lines = [

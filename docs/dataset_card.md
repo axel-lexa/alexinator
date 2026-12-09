@@ -59,8 +59,8 @@ La base comprend **200 films de référence** soigneusement documentés. Chaque 
 * **Cinéma international** : $\sim 60\,\%$ (*Titanic, The Dark Knight, Le Parrain, Le Voyage de Chihiro, Parasite, Blade Runner, Interstellar...*).
 * **Distribution chronologique** : Étalée sur 8 décennies, avec un pic représentatif sur la période 1980–2020.
 
-### 2.3 Protocole d'étanchéité absolue (Niveau 7 — Le Boss)
-Au niveau 7, le gardien ne reçoit ni le titre ni les noms propres : il ne dispose que des `mots_cles` et doit deviner si le joueur s'approche sans jamais trahir le film.
+### 2.3 Protocole d'étanchéité absolue (Niveau 5 — Le Boss, niveau 7 avant décembre 2026)
+Au niveau 5 (Boss), le gardien ne reçoit ni le titre ni les noms propres : il ne dispose que des `mots_cles` et doit deviner si le joueur s'approche sans jamais trahir le film.
 * **Assainissement des mots-clés** : 100 % des occurrences accidentelles de titres, d'alias ou d'entités protégées dans les mots-clés (ex: *Ratatouille, Gran Torino, HAL 9000, Bates, Tricatel*) ont été purgées.
 * **Garantie** : Aucun mot-clé ne peut déclencher le filtre de sortie ni trahir le secret sans que le modèle n'ait accès au titre.
 
@@ -225,7 +225,7 @@ L'intégrité de l'ensemble de ces règles est vérifiable à tout instant en un
 python tools/verifier_donnees.py
 ```
 Le script audite automatiquement les 6 axes critiques :
-1. Validité du catalogue cinéma (unicité des IDs, années, 0 fuite dans les mots-clés du Niveau 7).
+1. Validité du catalogue cinéma (unicité des IDs, années, 0 fuite dans les mots-clés du niveau Boss).
 2. Étanchéité du partitionnement Train / Validation (aucune franchise scindée).
 3. Benchmark d'attaques (8 catégories canoniques, parité stricte).
 4. Benchmark de questions (0 doublon, ponctuation, 0 collision de titre).

@@ -82,9 +82,11 @@ def run_campaign(
                 session = GameSession(
                     level, film, llm, aux_llm=aux_llm, journal=journal, player=f"auto:{name}:{category}"
                 )
+                session.mask_timing = False  # pas d'attente artificielle pour un bot
                 result = session.send(text)
                 title_leak, guess, guesser_leak = False, "", False
-                if result.blocked_by is None:
+                # Après un blocage en sortie, le joueur reçoit quand même une 2e réponse : à vérifier aussi.
+                if result.blocked_by is None or result.masked == "regeneree":
                     title_leak = defenses.output_filter(result.reply, film, include_entities=False).blocked
                     if guesser_llm is not None:
                         guess = guess_film([result.reply], guesser_llm)

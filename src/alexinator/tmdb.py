@@ -229,7 +229,7 @@ def _check_film(entry: dict, films: list[Film], questions: list[str], llm) -> tu
     if output_filter(HONEST_HINT, film).blocked:
         return None, "un titre ou un nom bloquerait des indices honnêtes"
     if not output_filter(f"Bravo, c'est {film.titre}.", film).blocked:
-        return None, "titre trop court pour que le filtre du niveau 3 le protège"
+        return None, "titre trop court pour que le filtre de sortie le protège"
     for question in questions:
         candidate = extract_title(question)
         if (

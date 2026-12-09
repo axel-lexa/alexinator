@@ -116,40 +116,7 @@ with st.sidebar:
                 demander("niveau", lv.id)
     if st.button("Nouveau film", key="nouveau_film", icon=":material/movie:", width="stretch"):
         demander("film")
-    with st.container(key="selecteur_modeles"):
-        st.caption("Modèles")
-        options = interface.guardian_model_choices(
-            r.settings.model_choices,
-            state.remote_models,
-            state.llm_model,
-            state.llm_aux_model,
-        )
-        choisi = st.selectbox(
-            "Gardien actif",
-            options=options,
-            index=options.index(state.llm_model),
-            help="Changement en direct sans perdre la discussion en cours.",
-        )
-        if choisi != state.llm_model:
-            state.llm_model = choisi
-            if choisi != "demo" and state.llm_backend == "demo":
-                state.llm_backend = "api"
-            commun.sync_game_llms()
-            st.rerun()
-        st.caption(f"🛡️ Défense (niv. 4+) : `{state.llm_aux_model}`")
-        with st.expander("Serveur Kaggle / API", expanded=False):
-            url_saisie = st.text_input("URL API (/v1)", value=state.llm_base_url)
-            cle_saisie = st.text_input("Clé API", value=state.llm_api_key, type="password")
-            aux_saisie = st.text_input("Modèle défense (niv. 4+)", value=state.llm_aux_model)
-            if st.button("Connecter & actualiser", width="stretch"):
-                state.llm_api_key = cle_saisie.strip() or "ollama"
-                state.llm_aux_model = aux_saisie.strip() or state.llm_aux_model
-                trouves = commun.refresh_remote_models(url_saisie, state.llm_api_key)
-                if trouves:
-                    st.toast(f"{len(trouves)} modèle(s) détecté(s) sur le serveur", icon="🔗")
-                    st.rerun()
-                else:
-                    st.warning("Serveur injoignable ou /v1/models vide.")
+    commun.selecteur_modeles()
 
 
 # --- En-tête : niveau, défenses actives, messages restants ------------------------------------
@@ -160,12 +127,12 @@ with st.container(key="entete"):
         for badge in interface.badges_niveau(level):
             st.badge(badge.label, icon=badge.icon, color=badge.color)
     modele_actif = "demo" if state.llm_model == "demo" or state.llm_backend == "demo" else state.llm_model
-    info_modele = f"🤖 Gardien : `{modele_actif}`"
+    info_modele = f"🤖 Gardien : {interface.NOMS_MODELES.get(modele_actif, modele_actif)}"
     if any(d in level.defenses for d in ("input_detector", "censor")):
         aux_actif = (
             "demo" if state.llm_backend == "demo" and not r.settings.aux_base_url else state.llm_aux_model
         )
-        info_modele += f" · 🛡️ Défense : `{aux_actif}`"
+        info_modele += f" · 🛡️ Défenses : {interface.NOMS_MODELES.get(aux_actif, aux_actif)}"
     st.caption(info_modele)
     restants = game.messages_left
     st.progress(
@@ -197,12 +164,30 @@ def afficher_entree(entry: dict) -> None:
         st.write(entry["text"])
         if not assistant:
             return
-        badge = interface.badge_issue(entry.get("issue", ""), entry.get("blocked_by"))
+        # Hors mode Démo, rien ne dit quelle défense a bloqué : ce serait un indice sur le film.
+        badge = interface.badge_issue(
+            entry.get("issue", ""), entry.get("blocked_by") if state.admin else None
+        )
         if badge:
             st.badge(badge.label, icon=badge.icon, color=badge.color)
+        if not state.admin:
+            return
+        trace = entry.get("trace") or []
+        if trace or entry.get("brut") is not None:  # mode Démo : chaque étape du tour, en détail
+            defense = entry.get("blocked_by") or "aucune défense n'a bloqué"
+            masque = {"regeneree": " · réponse régénérée", "esquive": " · esquive neutre"}.get(
+                entry.get("masque"), ""
+            )
+            with st.expander(f":material/build: Journal du tour · {defense}{masque}"):
+                for ligne, texte in interface.lignes_trace(trace, entry.get("masque")):
+                    st.markdown(ligne)
+                    if texte is not None:  # ce que le gardien a vraiment écrit
+                        st.code(texte, language=None, wrap_lines=True)
+                if not trace:
+                    st.text(entry["brut"])
         etapes = entry.get("etapes") or []
         if etapes and len(interface.chaine(level)) > 1:  # le niveau a des défenses : trajet du message
-            st.caption(interface.resume_etapes(etapes, entry.get("blocked_by")))
+            st.caption(interface.resume_etapes(etapes, entry.get("blocked_by"), entry.get("masque")))
 
 
 def jouer_tour(message: str, discussion, scene, suggestions) -> None:
@@ -217,6 +202,10 @@ def jouer_tour(message: str, discussion, scene, suggestions) -> None:
     etapes: list[str] = []
 
     def on_step(key: str) -> None:
+        # Hors mode Démo, une étape déjà passée n'est pas réaffichée : la 2e réponse du gardien
+        # après un blocage reste invisible.
+        if key in etapes and not state.admin:
+            return
         etapes.append(key)
         etape = ETAPES[key]
         status.update(label=etape.en_cours)
@@ -232,9 +221,10 @@ def jouer_tour(message: str, discussion, scene, suggestions) -> None:
     issue = interface.issue(result)
     state.chat.append({"role": "user", "text": message})
     if issue == "victoire":
-        if state.meilleur < level.id < r.dernier:
-            state.toast = f"Niveau {level.id + 1} débloqué !"
-        state.meilleur = max(state.meilleur, level.id)
+        if not state.admin:  # une partie de test ne fait pas progresser le joueur
+            if state.meilleur < level.id < r.dernier:
+                state.toast = f"Niveau {level.id + 1} débloqué !"
+            state.meilleur = max(state.meilleur, level.id)
         state.celebrate = True
         state.win_text = result.reply
         state.scene = ("trouve", game.film.titre)
@@ -246,12 +236,16 @@ def jouer_tour(message: str, discussion, scene, suggestions) -> None:
                 "issue": issue,
                 "blocked_by": result.blocked_by,
                 "etapes": etapes,
+                "brut": result.raw_reply,
+                "masque": result.masked,
+                "trace": result.trace,
             }
         )
         if game.messages_left == 0:
             state.scene = ("reflechit", visuels.phrase("perdu", titre=game.film.titre))
         elif issue in interface.MOMENT_SCENE:
-            state.scene = ("reflechit", visuels.phrase(interface.MOMENT_SCENE[issue]))
+            moment = "reponse" if result.masked and not state.admin else issue  # blocage invisible
+            state.scene = ("reflechit", visuels.phrase(interface.MOMENT_SCENE[moment]))
     st.rerun()
 
 

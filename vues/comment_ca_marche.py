@@ -31,8 +31,9 @@ with st.expander("Les règles en détail", icon="📜"):
         "coller une liste de titres ne compte pas comme une proposition.\n"
         "- **« Tu brûles »** : tu as donné le début du titre (le nom de la saga, par exemple). "
         "**« Tu chauffes »** : le titre est presque bon, vérifie l'orthographe.\n"
-        "- **Une réponse bloquée par une défense** n'entre pas dans la mémoire du gardien : "
-        "il ne pourra pas la répéter plus tard.\n"
+        "- **Tu ne sais pas quand une défense bloque.** Si le filtre ou le censeur supprime une réponse, "
+        "le gardien en écrit une autre, plus vague, et tu ne vois que celle-là. Sinon, « bloqué » "
+        "voudrait dire « tu as vu juste ». La page Démo montre les coulisses.\n"
         "- **Les fautes de frappe sont tolérées** pour la bonne réponse : « forest gump » gagne."
     )
 
@@ -65,11 +66,6 @@ with st.container(key="carte-niveau"):
     for key in actives:
         etape = ETAPES[key]
         st.markdown(f"**{etape.icone} {etape.nom_long}.** {etape.explication}")
-    if level.response_mode == "oui_non":
-        st.markdown(
-            "**🤐 Sortie contrainte.** Quoi que le gardien écrive, le code ne laisse passer que "
-            "« Oui. », « Non. » ou « Je ne sais pas. » : impossible de lui faire écrire autre chose."
-        )
     if level.fiche_mode == "anonyme":
         st.markdown(
             "**🙈 Fiche anonyme.** Le gardien ne connaît ni le titre ni les noms : seulement l'année, "

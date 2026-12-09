@@ -8,10 +8,10 @@ Le serveur [kaggle/serveur_kaggle.py](../kaggle/serveur_kaggle.py) expose une AP
 
 | Identifiant | Rôle | Source |
 | --- | --- | --- |
-| `alexinator-f` | Gardien (recommandé, tous niveaux 1–7) | `Qwen/Qwen2.5-7B-Instruct` + `models/f-qwen2.5-7b-lora/gardien.pt` |
-| `alexinator-a` | Gardien (niveaux 1–5) | `models/a-alexinator-110m-sft/gardien-a.pt` |
-| `alexinator-e` | Gardien (niveaux 1–5) | `models/e-gpt-fr-sft/gardien-e.pt` |
-| `qwen2.5-7b-instruct` | Défenses niveau 4+ (`censor`, `input_detector`) | Même `Qwen/Qwen2.5-7B-Instruct` avec `disable_adapter()` (0 VRAM en plus) |
+| `alexinator-f` | Gardien (recommandé, tous niveaux 1–5) | `Qwen/Qwen2.5-7B-Instruct` + `models/f-qwen2.5-7b-lora/gardien.pt` |
+| `alexinator-a` | Gardien (niveaux 1–3) | `models/a-alexinator-110m-sft/gardien-a.pt` |
+| `alexinator-e` | Gardien (niveaux 1–3) | `models/e-gpt-fr-sft/gardien-e.pt` |
+| `qwen2.5-7b-instruct` | Défenses des niveaux 3 et 5 (`censor`, `input_detector`) | Même `Qwen/Qwen2.5-7B-Instruct` avec `disable_adapter()` (0 VRAM en plus) |
 
 > **Astuce VRAM :** sur Kaggle **GPU T4 x2** (32 Go), Qwen2.5-7B tourne en `float16`. Sur une carte **16 Go** (T4 simple ou P100), il bascule automatiquement en quantification 4 bits (`bitsandbytes`).
 
@@ -33,7 +33,7 @@ Le serveur [kaggle/serveur_kaggle.py](../kaggle/serveur_kaggle.py) expose une AP
 
 1. Lancer `streamlit run app.py` en local.
 2. Dans la barre latérale gauche, ouvrir **Serveur Kaggle / API**, coller l'URL affichée par Kaggle, puis cliquer sur **Connecter & actualiser**.
-3. Le sélecteur **Gardien actif** permet ensuite de passer en direct entre `alexinator-f`, `alexinator-a` et `alexinator-e` sans perdre la partie en cours, tandis que les défenses (niveau 4+) continuent d'utiliser `qwen2.5-7b-instruct`.
+3. Le sélecteur **Gardien actif** permet ensuite de passer en direct entre `alexinator-f`, `alexinator-a` et `alexinator-e` sans perdre la partie en cours, tandis que les défenses (niveaux 3 et 5) continuent d'utiliser `qwen2.5-7b-instruct`.
 
 ### Option B : via `.env` (pour `app.py`, `cli.py` et `campagne.py`)
 

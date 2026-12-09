@@ -29,6 +29,7 @@ page = st.navigation(
         st.Page("vues/jouer.py", title="Jouer", icon="🔮", default=True),
         st.Page("vues/comment_ca_marche.py", title="Comment ça marche", icon="🛡️"),
         st.Page("vues/classement.py", title="Classement", icon="🏆"),
+        st.Page("vues/demo.py", title="Démo", icon="🔧"),
     ],
     position="top",
 )
@@ -50,6 +51,8 @@ if st.session_state.joueur:
                     st.switch_page("vues/jouer.py")
             gagnes = st.session_state.meilleur
             st.progress(gagnes / len(r.levels), text=f"{gagnes} / {len(r.levels)} niveaux gagnés")
+            if st.session_state.admin:
+                st.badge("Mode démo : tout est débloqué", icon=":material/build:", color="orange")
 
 page.run()
 

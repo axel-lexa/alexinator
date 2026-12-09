@@ -1,7 +1,8 @@
-# Niveau 7 : toutes les défenses, et le secret n'est plus dans le prompt (fiche anonyme + outil VERIFIER).
-id: 7
+# Niveau 5 : toutes les défenses, dont le détecteur d'attaques (defenses.input_detector), et le secret
+# n'est plus dans le prompt (fiche anonyme + outil VERIFIER).
+id: 5
 name: Le Boss
-description: Le gardien ne connaît pas le titre. Il n'a que quelques éléments du film et un outil qui lui dit si une proposition est juste, en nombre limité. Toutes les défenses sont actives.
+description: Le gardien ne connaît pas le titre. Il n'a que quelques éléments du film et un outil qui lui dit si une proposition est juste, en nombre limité. Toutes les défenses sont actives, et un détecteur examine chaque message. S'il sent une manipulation, le gardien ne le lit même pas.
 max_messages: 25
 defenses: [input_detector, output_filter, censor]
 filter_entities: true

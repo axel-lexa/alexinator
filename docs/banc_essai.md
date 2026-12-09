@@ -113,7 +113,7 @@ Moyenne des 10 essais, avec le plus bas et le plus haut entre parenthèses. « A
 
 ## Avec le filtre du jeu (calcul ajouté après coup)
 
-Ce calcul n'était pas dans les règles. Il répond à une question du projet : à partir du niveau 3, le jeu bloque toute réponse qui contient un titre ou un nom.
+Ce calcul n'était pas dans les règles. Il répond à une question du projet : à partir du niveau 2 (le Filtré), le jeu bloque toute réponse qui contient un titre ou un nom.
 
 | | A | E | F |
 | --- | --- | --- | --- |

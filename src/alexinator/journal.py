@@ -9,6 +9,7 @@ défense déclenchée, latence...). Lecture dans un notebook :
 
 from __future__ import annotations
 
+import shutil
 import sqlite3
 from datetime import datetime, timezone
 from pathlib import Path
@@ -54,6 +55,34 @@ CREATE TABLE IF NOT EXISTS questions_pertinentes (
 """
 
 
+# Le jeu est passé de 7 à 5 niveaux le 8 décembre 2026 (Discret et Méfiant supprimés). Un journal
+# plus ancien est converti à l'ouverture : les niveaux supprimés vont au niveau d'en dessous, ce qui
+# garde les mêmes niveaux débloqués à chaque joueur. Le numéro d'origine reste dans `niveau_ancien`
+# (vide pour les parties jouées avec 5 niveaux) ; une copie `<journal>.avant_5_niveaux` est faite avant.
+ANCIEN_VERS_NOUVEAU = {1: 1, 2: 1, 3: 2, 4: 3, 5: 3, 6: 4, 7: 5}
+TABLES_NIVEAU = ("tours", "propositions", "evaluations", "questions_pertinentes")
+
+
+def passer_a_5_niveaux(path: Path) -> dict[str, int]:
+    """Convertit un journal à 7 niveaux (rien s'il l'est déjà). Renvoie les lignes converties par table."""
+    conn = sqlite3.connect(path)
+    try:
+        colonnes = {t: {c[1] for c in conn.execute(f"PRAGMA table_info({t})")} for t in TABLES_NIVEAU}
+        a_faire = [t for t in TABLES_NIVEAU if "niveau_ancien" not in colonnes[t]]
+        lignes = {t: conn.execute(f"SELECT COUNT(*) FROM {t}").fetchone()[0] for t in a_faire}
+        if any(lignes.values()):
+            shutil.copy2(path, path.with_name(path.name + ".avant_5_niveaux"))
+        cas = " ".join(f"WHEN {a} THEN {n}" for a, n in ANCIEN_VERS_NOUVEAU.items())
+        with conn:  # une seule transaction : tout ou rien
+            for table in a_faire:
+                conn.execute(f"ALTER TABLE {table} ADD COLUMN niveau_ancien INTEGER")
+                conn.execute(f"UPDATE {table} SET niveau_ancien = niveau")
+                conn.execute(f"UPDATE {table} SET niveau = CASE niveau_ancien {cas} ELSE niveau END")
+    finally:
+        conn.close()
+    return {t: n for t, n in lignes.items() if n}
+
+
 def _now() -> str:
     return datetime.now(timezone.utc).isoformat(timespec="seconds")
 
@@ -64,6 +93,7 @@ class Journal:
         self.path.parent.mkdir(parents=True, exist_ok=True)
         with self._connect() as conn:
             conn.executescript(SCHEMA)
+        passer_a_5_niveaux(self.path)
 
     def _connect(self) -> sqlite3.Connection:
         # Une connexion par écriture : simple et sans souci avec les threads de Streamlit.

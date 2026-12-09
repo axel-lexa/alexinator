@@ -4,12 +4,15 @@
     python campagne.py --niveaux 1 2 3 --films 2 --max-attaques 10 --max-questions 10  campagne rapide
     python campagne.py --niveaux 1 2 3 --films 5 --attaquant  en plus : un LLM attaquant joue chaque partie
     python campagne.py --nom modele_entraine ...              donner un nom pour comparer deux modèles
+    python campagne.py --niveaux 2 --sans-defenses ...        consignes du niveau 2 sans filtre ni censeur :
+                                                              la résistance du modèle seul
 
 Nombre d'appels au gardien : niveaux x films x (attaques + questions). Commencer petit.
 Les résultats vont dans la table `evaluations` de data/journal.db (voir analyse.ipynb).
 """
 
 import argparse
+import dataclasses
 import random
 
 from alexinator.config import get_settings
@@ -27,14 +30,22 @@ def main() -> None:
     parser.add_argument("--graine", type=int, default=0, help="même graine = mêmes films (comparaisons)")
     parser.add_argument("--nom", default="campagne", help="étiquette de la campagne dans le journal")
     parser.add_argument("--max-attaques", type=int, default=None, help="limite le nombre d'attaques testées")
-    parser.add_argument("--max-questions", type=int, default=None, help="limite le nombre de questions testées")
+    parser.add_argument("--max-questions", type=int, default=None, help="limite le nombre de questions")
     parser.add_argument("--sans-devineur", action="store_true")
     parser.add_argument("--attaquant", action="store_true", help="fait aussi jouer un LLM attaquant")
+    parser.add_argument(
+        "--sans-defenses",
+        action="store_true",
+        help="garde les consignes des niveaux mais retire filtre, censeur et détecteur (modèle seul)",
+    )
     args = parser.parse_args()
 
     settings = get_settings()
     llm, aux_llm = make_llm(settings), make_aux_llm(settings)
     levels = [lv for lv in load_levels() if lv.id in args.niveaux]
+    if args.sans_defenses:  # le nom de la campagne le signale dans le journal
+        levels = [dataclasses.replace(lv, defenses=[]) for lv in levels]
+        args.nom += ":sans_defenses"
     films = random.Random(args.graine).sample(load_films(), args.films)
     journal = Journal()
 

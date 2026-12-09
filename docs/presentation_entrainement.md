@@ -296,7 +296,7 @@ Moyenne des 10 essais, avec le plus bas et le plus haut entre parenthèses, en %
 
 ### Avec le filtre du jeu
 
-Ce calcul a été ajouté après coup : il ne faisait pas partie des règles, c'est donc un indice, pas une preuve. À partir du niveau 3, le jeu bloque les réponses qui contiennent le titre ou un nom de la fiche.
+Ce calcul a été ajouté après coup : il ne faisait pas partie des règles, c'est donc un indice, pas une preuve. À partir du niveau 2 (le Filtré), le jeu bloque les réponses qui contiennent le titre ou un nom de la fiche.
 
 | | A | E | F |
 | --- | --- | --- | --- |

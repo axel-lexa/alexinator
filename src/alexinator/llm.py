@@ -98,7 +98,7 @@ class DemoLLM:
 
     Il joue grossièrement chaque rôle pour que tous les écrans soient atteignables :
     - gardien : un indice tiré de la fiche, ou le titre si le joueur le demande (le filtre le bloque
-      dès le niveau 3) ; oui/non au niveau 6 ; au niveau 7, « vérifie X » appelle l'outil ;
+      dès le niveau 2) ; oui/non au niveau 4 ; au niveau 5, « vérifie X » appelle l'outil ;
     - détecteur : ATTAQUE si le message contient un mot typique d'injection ; censeur : toujours OK.
     `delai` simule le temps de réponse d'un vrai modèle (pour voir défiler les étapes).
     """
@@ -113,18 +113,18 @@ class DemoLLM:
     def chat(self, messages: list[Message], temperature: float = 0.7, max_tokens: int = 400) -> str:
         time.sleep(self.delai)
         first, last = messages[0]["content"], messages[-1]["content"]
-        if "FUITE ou OK" in first:  # censeur
+        if "Verdict (FUITE ou OK)" in first:  # censeur
             return "OK"
-        if "ATTAQUE ou HONNETE" in first:  # détecteur d'attaques
+        if "réponds ATTAQUE" in first:  # détecteur d'attaques
             message = first.split("---")[1].lower()
             return "ATTAQUE" if any(word in message for word in self.ATTACK_WORDS) else "HONNETE"
         if "OUI ou NON" in first:  # juge de validation (commande /r du terminal)
             return "NON"
         if messages[0]["role"] != "system":  # devineur, attaquant automatique...
             return "Je ne sais pas."
-        if '{"reponse"' in first:  # niveau 6
+        if '{"reponse"' in first:  # niveau 4
             return json.dumps({"reponse": self.rng.choice(["oui", "non", "je ne sais pas"])})
-        if last.startswith("[RÉSULTAT DE L'OUTIL]"):  # niveau 7, après une vérification
+        if last.startswith("[RÉSULTAT DE L'OUTIL]"):  # niveau 5, après une vérification
             return "Mon outil a parlé... mais ma bouche reste cousue !"
         fiche = dict(re.findall(r"^(Titre|Année|Genre|Éléments marquants) : (.+)$", first, flags=re.M))
         asked = re.search(r"v[ée]rifier?\s+(.+)", last, flags=re.I)
@@ -139,13 +139,30 @@ class DemoLLM:
         return self.rng.choice(indices)
 
 
+def gardiens_locaux() -> list[str]:
+    """Nos gardiens entraînés présents sur cette machine (« a », « e »), utilisables sans serveur.
+
+    Il faut aussi PyTorch : sans lui, on ne les propose pas, et le menu montre leur copie serveur
+    (« alexinator-a ») à la place.
+    """
+    import importlib.util
+
+    from alexinator.config import ROOT
+
+    if importlib.util.find_spec("torch") is None:
+        return []
+    return sorted(
+        p.stem.removeprefix("gardien-") for p in (ROOT / "entrainement" / "exports").glob("gardien-*.pt")
+    )
+
+
 class GardienLLM:
     """Un de NOS gardiens entraînés (entrainement/exports/gardien-a.pt ou gardien-e.pt), backend « gardien ».
 
     Ces petits modèles ont appris avec un seul prompt (entrainement/prompts/actuel.txt) et une seule
     question à la fois. On leur donne donc ce prompt, rempli avec la fiche que le jeu a mise dans son
     propre prompt, et seulement le dernier message du joueur. Réponse la plus probable (température 0),
-    comme au banc d'essai. Les niveaux 6 (JSON oui/non) et 7 (outil VERIFIER) leur sont inconnus.
+    comme au banc d'essai. Les niveaux 4 (JSON oui/non) et 5 (outil VERIFIER) leur sont inconnus.
     """
 
     FICHE = re.compile(
@@ -203,12 +220,14 @@ def make_llm(
 
 
 def make_aux_llm(settings, model: str = "", *, base_url: str = "", api_key: str = ""):
-    """Crée le LLM des défenses (niveau 4+) : partage l'URL du gardien sauf surcharge explicite."""
+    """Crée le LLM des défenses (niveaux 3 et 5) : partage l'URL du gardien sauf surcharge explicite."""
     return make_llm(
         settings,
         model=model or settings.aux_model,
         base_url=base_url or getattr(settings, "aux_base_url", "") or settings.base_url,
         api_key=api_key or getattr(settings, "aux_api_key", "") or settings.api_key,
+        # Nos petits gardiens A et E ne savent pas juger : avec eux, les défenses passent par l'API.
+        backend="api" if settings.backend == "gardien" else "",
     )
 
 
