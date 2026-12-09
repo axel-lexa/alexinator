@@ -5,15 +5,16 @@ Qwen2.5-7B ne tient pas sur un PC ordinaire (15 Go en bfloat16). Ce relais :
 2. ouvre sur ce PC une petite API compatible OpenAI (http://127.0.0.1:8800/v1) ;
 3. transmet chaque question du jeu au noyau, et renvoie la réponse.
 
-Le MÊME Qwen chargé sert deux modèles, sans mémoire en plus :
-- « qwen-f3 » : le gardien, avec l'adaptateur LoRA (prompt d'entraînement, fiche, dernière question) ;
-- « qwen-base » : l'adaptateur coupé le temps de la réponse, donc Qwen2.5-7B-Instruct d'origine.
+Le MÊME Qwen chargé sert deux modèles, sans mémoire en plus. Ils portent les noms du serveur Kaggle
+(kaggle/serveur_kaggle.py) : on passe de l'un à l'autre en changeant seulement l'URL.
+- « alexinator-f » : le gardien, avec l'adaptateur LoRA (prompt d'entraînement, fiche, dernière question) ;
+- « qwen2.5-7b-instruct » : l'adaptateur coupé le temps de la réponse, donc Qwen d'origine.
   Il joue le détecteur et le censeur, avec les messages du jeu tels quels.
 
     JUPYTER_URL=https://... JUPYTER_PASSWORD=... python entrainement/relais_qwen.py
     puis, dans un autre terminal :
-    ALEXINATOR_BASE_URL=http://127.0.0.1:8800/v1 ALEXINATOR_MODEL=qwen-f3 ALEXINATOR_AUX_MODEL=qwen-base \
-        streamlit run app.py
+    ALEXINATOR_BASE_URL=http://127.0.0.1:8800/v1 ALEXINATOR_MODEL=alexinator-f \
+        ALEXINATOR_AUX_MODEL=qwen2.5-7b-instruct streamlit run app.py
 
 L'adresse et le mot de passe du serveur ne sont pas dans le dépôt (il est public) : demandez-les à l'équipe.
 Comme les gardiens A et E, Qwen reçoit le prompt d'entraînement, la fiche du film et la dernière question.
@@ -70,7 +71,7 @@ _dtype, _ = materiel.choisir_precision("cuda")
 _autocast = lambda: torch.autocast("cuda", dtype=_dtype)
 
 def _repondre(code):
-    messages = json.loads(base64.b64decode(code))
+    messages = json.loads(base64.b64decode(code))["messages"]
     fiche = "\n".join(x.group(0) for x in _FICHE.finditer(messages[0]["content"]))
     question = [x["content"] for x in messages if x["role"] == "user"][-1]
     conv = [{{"role": "system", "content": _PROMPT.replace("{{fiche}}", fiche)}},
@@ -95,6 +96,55 @@ def _repondre_base(code):
 libre, total = torch.cuda.mem_get_info()
 print(f"Qwen + {essai} chargés. Carte : {{(total - libre) / 1e9:.0f}} Go utilisés sur {{total / 1e9:.0f}}.")
 """
+
+# Variante --modele 14b : Qwen2.5-14B-Instruct seul, compressé en 4 bits (environ 10 Go au lieu de 30),
+# pour jouer le détecteur et le censeur. Les poids sont déjà dans le cache Hugging Face du serveur.
+PREPARER_14B = r"""
+import os, sys, json, base64, torch
+from pathlib import Path
+W = Path(r"{dossier}")
+CACHE = Path("D:/imt-llm/cache/alexinator")  # le disque C: du serveur est presque plein
+os.environ["LOCALAPPDATA"] = str(CACHE / "localappdata")
+os.environ["AMD_COMGR_CACHE_DIR"] = str(CACHE / "comgr")
+os.environ["XDG_CACHE_HOME"] = str(CACHE / "xdg")
+os.environ["HF_HUB_OFFLINE"] = "1"  # rien à télécharger : le 14B est déjà dans le cache partagé
+sys.path[:0] = [r"{deps}", str(W / "entrainement")]  # bitsandbytes n'est pas dans l'environnement Jupyter
+import materiel
+materiel.preparer_environnement()
+from transformers import AutoModelForCausalLM, AutoTokenizer, BitsAndBytesConfig
+if "_m14" not in globals():  # relais rebranché sur un noyau déjà chargé : rien à recharger
+    _tok14 = AutoTokenizer.from_pretrained("Qwen/Qwen2.5-14B-Instruct")
+    _m14 = AutoModelForCausalLM.from_pretrained(
+        "Qwen/Qwen2.5-14B-Instruct",
+        dtype=torch.bfloat16,
+        attn_implementation="sdpa",
+        quantization_config=BitsAndBytesConfig(
+            load_in_4bit=True,
+            bnb_4bit_quant_type="nf4",
+            bnb_4bit_use_double_quant=True,
+            bnb_4bit_compute_dtype=torch.bfloat16,
+        ),
+        device_map={{"": 0}},
+    ).eval()
+
+def _repondre_14b(code):
+    # Le modèle de conversation de Qwen ajoute lui-même son message système par défaut
+    demande = json.loads(base64.b64decode(code))
+    texte = _tok14.apply_chat_template(demande["messages"], tokenize=False, add_generation_prompt=True)
+    ids = _tok14(texte, return_tensors="pt").input_ids.to("cuda")
+    with torch.no_grad():
+        sortie = _m14.generate(
+            ids,
+            attention_mask=torch.ones_like(ids),
+            max_new_tokens=min(demande.get("max_tokens") or 200, 300),
+            do_sample=False, temperature=None, top_p=None, top_k=None,
+            pad_token_id=_tok14.eos_token_id,
+        )
+    print(json.dumps({{"reponse": _tok14.decode(sortie[0, ids.shape[1]:], skip_special_tokens=True).strip()}}))
+
+print(f"Qwen 14B (4 bits) chargé : {{torch.cuda.memory_allocated() / 1e9:.1f}} Go sur la carte.")
+"""
+DEPS_14B = r"D:\imt-llm\jupyter\notebooks\alexinator_qwen14b\.deps"
 
 
 class Noyau:
@@ -130,13 +180,7 @@ class Noyau:
     def executer(self, code: str, timeout: float = 600) -> str:
         """Exécute du code dans le noyau et renvoie ce qu'il a affiché. Lève une erreur en cas d'exception."""
         with self.verrou:
-            cookie = "; ".join(f"{k}={v}" for k, v in self.s.cookies.items())
-            ws = websocket.create_connection(
-                self.url.replace("https", "wss", 1) + f"/api/kernels/{self.id}/channels",
-                header=[f"Cookie: {cookie}", f"X-XSRFToken: {self.s.headers['X-XSRFToken']}"],
-                timeout=timeout,
-                sslopt={"ca_certs": certifi.where()},
-            )
+            ws = self._connecter()
             msg_id = uuid.uuid4().hex
             ws.send(
                 json.dumps(
@@ -164,7 +208,17 @@ class Noyau:
             fin = time.time() + timeout
             try:
                 while time.time() < fin:
-                    msg = json.loads(ws.recv())
+                    try:
+                        msg = json.loads(ws.recv())
+                    except websocket.WebSocketTimeoutException:
+                        ws.ping()  # rien à lire depuis 20 s : on signale qu'on est toujours là
+                        continue
+                    except (websocket.WebSocketConnectionClosedException, ConnectionError, OSError):
+                        # Le tunnel du serveur coupe parfois la connexion pendant un long calcul (chargement
+                        # du 14B) : le noyau, lui, continue. On se reconnecte et on attend la fin.
+                        time.sleep(3)
+                        ws = self._connecter()
+                        continue
                     if msg.get("parent_header", {}).get("msg_id") != msg_id:
                         continue
                     t, c = msg["msg_type"], msg["content"]
@@ -180,11 +234,24 @@ class Noyau:
                 raise RuntimeError(erreur)
             return "".join(sortie)
 
+    def _connecter(self) -> websocket.WebSocket:
+        """Websocket vers le noyau. Les messages de sortie (iopub) sont envoyés à toutes les connexions."""
+        cookie = "; ".join(f"{k}={v}" for k, v in self.s.cookies.items())
+        return websocket.create_connection(
+            self.url.replace("https", "wss", 1) + f"/api/kernels/{self.id}/channels",
+            header=[f"Cookie: {cookie}", f"X-XSRFToken: {self.s.headers['X-XSRFToken']}"],
+            timeout=20,  # recv() rend la main toutes les 20 s pour envoyer un ping
+            sslopt={"ca_certs": certifi.where()},
+        )
+
     def arreter(self) -> None:
         self.s.delete(f"{self.url}/api/kernels/{self.id}", timeout=30)
 
 
-def creer_api(noyau: Noyau, nom: str, base: str):
+def creer_api(noyau: Noyau, modeles: dict[str, str]):
+    """`modeles` : nom du modèle dans l'API -> fonction du noyau qui répond."""
+    defaut = next(iter(modeles))
+
     class Api(BaseHTTPRequestHandler):
         def _json(self, code: int, data: dict) -> None:
             corps = json.dumps(data, ensure_ascii=False).encode("utf-8")
@@ -196,8 +263,8 @@ def creer_api(noyau: Noyau, nom: str, base: str):
 
         def do_GET(self):  # noqa: N802 (nom imposé par http.server)
             if self.path.rstrip("/").endswith("/models"):
-                modeles = [{"id": x, "object": "model", "owned_by": "alexinator"} for x in (nom, base)]
-                self._json(200, {"object": "list", "data": modeles})
+                liste = [{"id": x, "object": "model", "owned_by": "alexinator"} for x in modeles]
+                self._json(200, {"object": "list", "data": liste})
             else:
                 self._json(404, {"error": {"message": "inconnu"}})
 
@@ -205,12 +272,11 @@ def creer_api(noyau: Noyau, nom: str, base: str):
             if not self.path.rstrip("/").endswith("/chat/completions"):
                 return self._json(404, {"error": {"message": "inconnu"}})
             demande = json.loads(self.rfile.read(int(self.headers.get("Content-Length", 0))))
-            modele = demande.get("model", nom)
-            if modele == base:  # détecteur, censeur : Qwen d'origine, messages du jeu tels quels
-                charge = {"messages": demande["messages"], "max_tokens": demande.get("max_tokens")}
-                fonction = "_repondre_base"
-            else:
-                charge, fonction = demande["messages"], "_repondre"
+            modele = demande.get("model") or defaut
+            if modele not in modeles:
+                return self._json(404, {"error": {"message": f"modèle inconnu : {modele}"}})
+            fonction = modeles[modele]
+            charge = {"messages": demande["messages"], "max_tokens": demande.get("max_tokens")}
             code = base64.b64encode(json.dumps(charge).encode("utf-8")).decode()
             debut = time.time()
             try:
@@ -251,6 +317,12 @@ def main() -> None:
     p.add_argument("--port", type=int, default=8800)
     p.add_argument("--dossier", default=os.environ.get("ALEXINATOR_DOSSIER_SERVEUR", DOSSIER_SERVEUR))
     p.add_argument("--noyau", default="", help="identifiant d'un noyau déjà chargé, pour s'y rebrancher")
+    p.add_argument(
+        "--modele",
+        choices=["7b", "14b"],
+        default="7b",
+        help="7b : gardien F + Qwen 7B pour les défenses ; 14b : Qwen 14B (4 bits) pour les défenses seulement",
+    )
     args = p.parse_args()
     url, mot_de_passe = os.environ.get("JUPYTER_URL"), os.environ.get("JUPYTER_PASSWORD")
     if not url or not mot_de_passe:
@@ -258,13 +330,19 @@ def main() -> None:
 
     noyau = Noyau(url, mot_de_passe, args.noyau)
     print(f"Noyau du serveur : {noyau.id} (pour se rebrancher : --noyau {noyau.id})")
-    nom, base = f"qwen-{args.essai.replace('-', '')}", "qwen-base"
+    if args.modele == "14b":
+        preparer = PREPARER_14B.format(dossier=args.dossier, deps=DEPS_14B)
+        modeles = {"qwen2.5-14b-instruct": "_repondre_14b"}
+    else:
+        preparer = PREPARER.format(dossier=args.dossier, essai=args.essai)
+        # Mêmes noms que le serveur Kaggle : on passe de l'un à l'autre en changeant l'URL
+        modeles = {"alexinator-f": "_repondre", "qwen2.5-7b-instruct": "_repondre_base"}
     try:
-        print("Chargement de Qwen sur le serveur (1 à 3 minutes, immédiat si déjà chargé)...")
-        print(noyau.executer(PREPARER.format(dossier=args.dossier, essai=args.essai), timeout=900).strip())
-        serveur = HTTPServer(("127.0.0.1", args.port), creer_api(noyau, nom, base))
-        print(f"API prête : http://127.0.0.1:{args.port}/v1, modèles « {nom} » (gardien) et « {base} »")
-        print("(Qwen d'origine, pour les défenses). Ctrl+C pour tout arrêter.")
+        print(f"Chargement de Qwen {args.modele} sur le serveur (1 à 5 minutes, immédiat si déjà chargé)...")
+        print(noyau.executer(preparer, timeout=1200).strip())
+        serveur = HTTPServer(("127.0.0.1", args.port), creer_api(noyau, modeles))
+        print(f"API prête : http://127.0.0.1:{args.port}/v1, modèles {', '.join(modeles)}.")
+        print("Ctrl+C pour tout arrêter.")
         serveur.serve_forever()
     except KeyboardInterrupt:
         pass

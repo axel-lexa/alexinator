@@ -112,8 +112,8 @@ ALEXINATOR_ADAPTER=finetune/gardien-lora
 Puis lancer la même campagne avec et sans adaptateur (même `--graine`), et ouvrir `analyse.ipynb`, section B.3 :
 
 ```
-python campagne.py --niveaux 2 --films 4 --nom modele_entraine
-python campagne.py --niveaux 2 --films 4 --nom modele_de_base     (ligne ALEXINATOR_ADAPTER retirée)
+python campagne.py --niveaux 2 --sans-defenses --films 4 --nom modele_entraine
+python campagne.py --niveaux 2 --sans-defenses --films 4 --nom modele_de_base     (ligne ALEXINATOR_ADAPTER retirée)
 ```
 
-Comparer au niveau 2, qui n'a aucune défense technique : c'est la résistance du modèle seul.
+Avec `--sans-defenses`, le niveau 2 garde ses consignes strictes mais perd son filtre : on mesure la résistance du modèle seul.

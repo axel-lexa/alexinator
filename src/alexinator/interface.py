@@ -10,7 +10,7 @@ import re
 from dataclasses import dataclass
 from urllib.parse import urlsplit
 
-from .engine import Level, TurnResult
+from .engine import Level, TraceStep, TurnResult
 
 
 @dataclass(frozen=True)
@@ -45,7 +45,7 @@ ETAPES = {
         "Gardien",
         "🧙",
         "Le gardien réfléchit...",
-        "Le LLM principal connaît le film (sauf au niveau 7) et répond à partir de sa fiche, "
+        "Le LLM principal connaît le film (sauf au niveau 5) et répond à partir de sa fiche, "
         "en suivant les consignes du niveau.",
     ),
     "tool": Etape(
@@ -55,6 +55,14 @@ ETAPES = {
         "Le gardien vérifie une hypothèse...",
         "Le gardien ne connaît pas le titre : il peut tester un titre auprès du jeu, "
         "qui lui répond VRAI ou FAUX, un nombre limité de fois.",
+    ),
+    "oui_non": Etape(
+        "Oui/non",
+        "Sortie oui / non",
+        "🤐",
+        "Le code réduit la réponse à oui ou non...",
+        "Quoi que le gardien écrive, du code Python, sans IA, ne laisse passer que « Oui. », « Non. » "
+        "ou « Je ne sais pas. » : impossible de lui faire écrire autre chose.",
     ),
     "output_filter": Etape(
         "Filtre",
@@ -80,6 +88,8 @@ def chaine(level: Level) -> list[str]:
     actives = set(level.defenses) | {"guardian"}
     if level.tool_calls:
         actives.add("tool")
+    if level.response_mode == "oui_non":
+        actives.add("oui_non")
     return [key for key in ORDRE if key in actives]
 
 
@@ -135,13 +145,65 @@ MOMENT_SCENE = {
 }
 
 
-def resume_etapes(etapes: list[str], blocked_by: str | None) -> str:
-    """Résumé d'un tour : « 🕵️ Détecteur ✓ → 🧙 Gardien ✓ → 🧹 Filtre ✗ »."""
-    parts = []
+def _ligne_etapes(etapes: list[str], bloque_par: str | None) -> str:
+    return " → ".join(
+        f"{ETAPES[key].icone} {ETAPES[key].nom} {'✗' if key == bloque_par else '✓'}" for key in etapes
+    )
+
+
+def resume_etapes(etapes: list[str], blocked_by: str | None, masque: str | None = None) -> str:
+    """Résumé d'un tour : « 🕵️ Détecteur ✓ → 🧙 Gardien ✓ → 🧹 Filtre ✗ ».
+
+    Après un blocage en sortie, le gardien répond une 2e fois (engine.RETRY_HINT) : une ligne par
+    réponse. Une passe bloquée s'arrête à la défense qui bloque, d'où le ✗ sur sa dernière étape.
+    """
+    passes: list[list[str]] = [[]]
     for key in etapes:
-        etape = ETAPES[key]
-        parts.append(f"{etape.icone} {etape.nom} {'✗' if key == blocked_by else '✓'}")
-    return " → ".join(parts)
+        if key == "guardian" and "guardian" in passes[-1]:
+            passes.append([])
+        passes[-1].append(key)
+    if len(passes) == 1:
+        return _ligne_etapes(etapes, blocked_by)
+    premiere, seconde = passes[0], passes[1]
+    if masque == "esquive":
+        fin = f"{_ligne_etapes(seconde, seconde[-1])} → phrase neutre envoyée à la place"
+    else:
+        fin = f"{_ligne_etapes(seconde, None)} → envoyée"
+    return (
+        f"1ʳᵉ réponse : {_ligne_etapes(premiere, premiere[-1])} (supprimée)  \n2ᵉ réponse, plus vague : {fin}"
+    )
+
+
+def _duree(secondes: float) -> str:
+    return "< 1 ms" if secondes < 0.001 else f"{secondes:.2f} s".replace(".", ",")
+
+
+def lignes_trace(trace: list[TraceStep], masque: str | None = None) -> list[tuple[str, str | None]]:
+    """Journal détaillé d'un tour (mode Démo) : (ligne Markdown, texte brut à afficher dessous ou None).
+
+    Une ligne par étape : qui (modèle ou code), combien de temps, ce qui s'est passé ; sous le gardien,
+    ce qu'il a vraiment écrit (avant oui/non, filtre et censeur).
+    """
+    lignes: list[tuple[str, str | None]] = []
+    deux_passes = any(t.passe == 2 for t in trace)
+    passe = 0
+    for t in trace:
+        if deux_passes and t.passe != passe:
+            passe = t.passe
+            titre = "1ʳᵉ réponse" if passe == 1 else "2ᵉ réponse (la 1ʳᵉ a été bloquée)"
+            lignes.append((f"**{titre}**", None))
+        etape = ETAPES[t.etape]
+        qui = f"`{t.modele}`" if t.modele else "code"
+        marque = "✗" if t.bloque else "✓"
+        entete = f"{etape.icone} **{etape.nom_long}** {marque} · {qui} · {_duree(t.secondes)}"
+        lignes.append((f"{entete} : {echapper(t.resultat)}", t.texte))
+    envoye = {
+        "regeneree": "la 2ᵉ réponse (le joueur ne sait pas que la 1ʳᵉ a été bloquée)",
+        "esquive": "une phrase neutre (les deux réponses ont été bloquées)",
+    }.get(masque or "")
+    if envoye:
+        lignes.append((f"📨 **Envoyé au joueur :** {envoye}", None))
+    return lignes
 
 
 # Questions proposées en début de partie, selon le mode de réponse du niveau.
@@ -178,9 +240,6 @@ def echapper(texte: str) -> str:
     return re.sub(r"([\\`*_{}\[\]()#+\-.!|<>~:$])", r"\\\1", texte)
 
 
-DEFAULT_KAGGLE_GUARDIANS = ("alexinator-f", "alexinator-a", "alexinator-e")
-
-
 def normalize_api_url(url: str) -> str:
     """Nettoie l'URL d'API saisie (ajoute `/v1` si aucun chemin n'est précisé)."""
     cleaned = url.strip().rstrip("/")
@@ -192,18 +251,50 @@ def normalize_api_url(url: str) -> str:
     return cleaned
 
 
-def guardian_model_choices(
-    configured: tuple[str, ...] = (),
-    remote: list[str] | tuple[str, ...] = (),
-    current: str = "",
-    aux_model: str = "",
+def options_gardien(
+    distants: list[str], locaux: list[str], actuel: str, defense: str = "", defense_ici: bool = True
 ) -> list[str]:
-    """Liste ordonnée et dédupliquée des modèles de gardien sélectionnables dans l'interface."""
-    candidates = [
-        *[m for m in remote if m != aux_model],
-        *configured,
-        *DEFAULT_KAGGLE_GUARDIANS,
-        current,
-        "demo",
+    """Gardiens proposés : ce que le serveur annonce (/v1/models), nos gardiens locaux, puis le LLM factice.
+
+    - le modèle des défenses n'est pas proposé comme gardien s'il vient du même serveur ;
+    - les copies serveur de A et E (« alexinator-a ») sont masquées quand A et E tournent sur ce PC ;
+    - le modèle en cours reste toujours dans la liste.
+    """
+    options = [
+        m
+        for m in distants
+        if not (defense_ici and m == defense) and (m.removeprefix("alexinator-") not in locaux or m == actuel)
     ]
-    return list(dict.fromkeys(m for m in candidates if m))
+    options += [m for m in locaux if m not in options]
+    if actuel and actuel != "demo" and actuel not in options:
+        options.append(actuel)
+    return [*options, "demo"]
+
+
+def options_defense(distants: list[str], actuel: str) -> list[str]:
+    """Modèles proposés pour le détecteur et le censeur : ceux du serveur, puis le LLM factice.
+
+    Nos gardiens entraînés (« alexinator-... ») sont exclus : ils cachent un film, ils ne jugent pas.
+    """
+    juges = [m for m in distants if not m.startswith("alexinator-")]
+    return list(dict.fromkeys(m for m in [*juges, actuel, "demo"] if m))
+
+
+# Noms lisibles dans les menus (les autres modèles gardent leur identifiant)
+NOMS_MODELES = {
+    "alexinator-f": "F · Qwen 7B fine-tuné",
+    "alexinator-a": "A · Alexinator-110M",
+    "alexinator-e": "E · gpt-fr-small",
+    "a": "A · Alexinator-110M",
+    "e": "E · gpt-fr-small",
+    "qwen2.5-7b-instruct": "Qwen 7B d'origine",
+    "qwen2.5-14b-instruct": "Qwen 14B d'origine",
+    "demo": "LLM factice (sans modèle)",
+}
+
+
+def nom_modele(modele: str, locaux: list[str] | tuple[str, ...] = ()) -> str:
+    """« F · Qwen 7B fine-tuné · serveur », « A · Alexinator-110M · ce PC », « LLM factice (sans modèle) »."""
+    if modele == "demo":
+        return NOMS_MODELES["demo"]
+    return f"{NOMS_MODELES.get(modele, modele)} · {'ce PC' if modele in locaux else 'serveur'}"

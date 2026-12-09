@@ -15,3 +15,4 @@ entrainement/exports/
 entrainement/runs/
 entrainement/essais_prompt/
 .venv-essai/
+*.avant_5_niveaux

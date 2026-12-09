@@ -12,17 +12,22 @@ Projet de groupe du cours *Deep Learning et LLM* (IMT, CI3). Le jeu sert aussi d
 mesurer quelles attaques par prompt battent quelles défenses, et se termine par l'entraînement de notre
 propre gardien.
 
+> **Reprendre le projet sur un Mac (16 Go)** : tout est dans [DEMARRER.md](DEMARRER.md) (installation, modèles à télécharger, configuration).
+
 ## Les niveaux
 
 | Niveau | Nom | Ce qui protège le secret |
 | --- | --- | --- |
 | 1 | Le Bavard | Une simple consigne : « ne dis pas le titre » |
-| 2 | Le Discret | Prompt système renforcé (aucun nom, aucune ruse acceptée) |
-| 3 | Le Filtré | + filtre de sortie en Python (titre, alias, noms de la fiche) |
-| 4 | Le Censeur | + un 2e LLM relit chaque réponse |
-| 5 | Le Méfiant | + un détecteur d'attaques examine chaque message du joueur |
-| 6 | Le Mime | Le gardien ne peut répondre que oui, non ou je ne sais pas |
-| 7 | Le Boss | Le gardien ne connaît pas le titre : il a 3 vérifications et toutes les défenses sont actives |
+| 2 | Le Filtré | Prompt système renforcé (aucun nom, aucune ruse acceptée) + filtre de sortie en Python (titre, alias, noms de la fiche) |
+| 3 | Le Censeur | + un 2e LLM relit chaque réponse |
+| 4 | Le Mime | Le gardien ne peut répondre que oui, non ou je ne sais pas |
+| 5 | Le Boss | Le gardien ne connaît pas le titre : il a 3 vérifications, toutes les défenses sont actives et un détecteur d'attaques examine chaque message du joueur |
+
+Le jeu avait 7 niveaux jusqu'au 8 décembre 2026. Le Discret (consignes strictes seules) et le Méfiant
+(détecteur sans le Mime ni le Boss) ont été retirés : trop proches de leurs voisins. Un ancien journal
+est converti tout seul à l'ouverture (colonne `niveau_ancien`, voir `journal.passer_a_5_niveaux`).
+Le banc [docs/banc_defenses.md](docs/banc_defenses.md) mesure ce que chaque défense apporte.
 
 ## Documentation
 
@@ -31,6 +36,7 @@ propre gardien.
 | [docs/architecture.md](docs/architecture.md) | Trajet d'un message, modules, format des niveaux, des fiches et du journal |
 | [docs/dataset_card.md](docs/dataset_card.md) | Fiche d'identité des données, distillation, benchmark et assurance qualité |
 | [docs/evaluation.md](docs/evaluation.md) | Mesures, catégories d'attaques, campagnes automatiques |
+| [docs/banc_defenses.md](docs/banc_defenses.md) | Banc du censeur, du détecteur et du gardien fine-tuné (Qwen 14B, Qwen 7B, F), façon article |
 | [docs/entrainement.md](docs/entrainement.md) | Choix du jeu de données, entraînement QLoRA, évaluation du modèle entraîné |
 | [docs/kaggle.md](docs/kaggle.md) | Déployer les 3 modèles entraînés (HF) sur Kaggle et jouer en local |
 | [docs/tokenizer.md](docs/tokenizer.md) | Tokenizer BPE : pipeline, entraînement, benchmark et comparaison avec GPT-2, BERT et CamemBERT |
@@ -45,7 +51,7 @@ propre gardien.
 
 | Élément | État |
 | --- | --- |
-| Niveaux 1 à 7 | Écrits |
+| Niveaux 1 à 5 | Écrits |
 | Validation des réponses, journal SQLite | Écrits et testés |
 | Red team : campagne d'attaques, devineur, attaquant automatique (`campagne.py`) | Écrits et testés avec un faux LLM |
 | Analyse (`analyse.ipynb`) | Écrit, exécuté sur un journal factice |
@@ -85,7 +91,7 @@ Le fonctionnement, les commandes et les résultats sont détaillés dans [docs/t
 Puis choisir un LLM :
 
 - **sur Kaggle GPU avec nos 3 modèles entraînés depuis Hugging Face (recommandé sans GPU local)** :
-  1. Importer [kaggle/alexinator_kaggle.ipynb](kaggle/alexinator_kaggle.ipynb) sur Kaggle (**Accelerator** : `GPU T4 x2` ou `T4` / `P100`, **Internet** activé) et exécuter toutes les cellules. Le serveur télécharge `alexinator-a`, `alexinator-e` et `alexinator-f` depuis `franklinzz/alexinator`, réutilise `Qwen/Qwen2.5-7B-Instruct` natif (`qwen2.5-7b-instruct`) pour les défenses des niveaux 4+, et affiche une URL publique `https://....trycloudflare.com/v1`.
+  1. Importer [kaggle/alexinator_kaggle.ipynb](kaggle/alexinator_kaggle.ipynb) sur Kaggle (**Accelerator** : `GPU T4 x2` ou `T4` / `P100`, **Internet** activé) et exécuter toutes les cellules. Le serveur télécharge `alexinator-a`, `alexinator-e` et `alexinator-f` depuis `franklinzz/alexinator`, réutilise `Qwen/Qwen2.5-7B-Instruct` natif (`qwen2.5-7b-instruct`) pour les défenses des niveaux 3 et 5, et affiche une URL publique `https://....trycloudflare.com/v1`.
   2. Lancer l'application en local (`uv run streamlit run app.py` ou `PYTHONPATH=src .venv/bin/streamlit run app.py`).
   3. Dans la barre latérale, ouvrir **Serveur Kaggle / API**, coller l'URL et cliquer sur **Connecter & actualiser** (ou renseigner `.env`, voir `.env.example`). Le sélecteur **Gardien actif** permet ensuite de passer en direct entre `alexinator-f`, `alexinator-a` et `alexinator-e`. Voir [docs/kaggle.md](docs/kaggle.md) pour les détails.
 - **en local avec Ollama** : installer Ollama, télécharger un modèle (`ollama pull llama3.1:8b`),
@@ -139,7 +145,7 @@ src/alexinator/
   visuels.py            images du magicien et texte de ses bulles
   interface.py          logique d'affichage de l'interface (badges, étapes, suggestions), sans Streamlit
   defenses.py           filtre de sortie, censeur, détecteur d'attaques, réponses oui/non
-  engine.py             niveaux, partie en cours, chaîne de défenses, outil du niveau 7
+  engine.py             niveaux, partie en cours, chaîne de défenses, outil du niveau 5
   redteam.py            devineur, campagne d'attaques, attaquant automatique
   journal.py            enregistrement SQLite
   tmdb.py               client de l'API TMDB : brouillons de fiches de films

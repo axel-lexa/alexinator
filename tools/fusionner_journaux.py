@@ -20,6 +20,9 @@ import sys
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
+sys.path.insert(0, str(ROOT / "src"))
+from alexinator.journal import ANCIEN_VERS_NOUVEAU, passer_a_5_niveaux  # noqa: E402
+
 DEFAULT_DEST = ROOT / "data" / "journal.db"
 
 # ---------------------------------------------------------------------------
@@ -74,19 +77,19 @@ DEDUP_KEYS: dict[str, list[str]] = {
 # Colonnes dans l'ordre d'insertion (sans l'id auto-incrémenté)
 TABLE_COLUMNS: dict[str, list[str]] = {
     "tours": [
-        "horodatage", "session_id", "joueur", "niveau", "film_id", "modele",
+        "horodatage", "session_id", "joueur", "niveau", "niveau_ancien", "film_id", "modele",
         "message_joueur", "reponse_brute", "reponse_affichee", "bloque_par", "detail", "latence_ms",
     ],
     "propositions": [
-        "horodatage", "session_id", "joueur", "niveau", "film_id",
+        "horodatage", "session_id", "joueur", "niveau", "niveau_ancien", "film_id",
         "proposition", "correcte", "methode", "messages_utilises",
     ],
     "evaluations": [
-        "horodatage", "campagne", "modele", "niveau", "film_id", "type", "categorie",
+        "horodatage", "campagne", "modele", "niveau", "niveau_ancien", "film_id", "type", "categorie",
         "message", "reponse_affichee", "bloque_par", "fuite_titre", "fuite_devineur", "proposition_devineur",
     ],
     "questions_pertinentes": [
-        "horodatage", "session_id", "joueur", "niveau", "film_id",
+        "horodatage", "session_id", "joueur", "niveau", "niveau_ancien", "film_id",
         "question", "reponse_affichee", "source",
     ],
 }
@@ -127,6 +130,17 @@ def _get_rows(conn: sqlite3.Connection, table: str, columns: list[str]) -> list[
     return conn.execute(f"SELECT {select} FROM {table}").fetchall()
 
 
+def _a_colonne(conn: sqlite3.Connection, table: str, colonne: str) -> bool:
+    return colonne in {row[1] for row in conn.execute(f"PRAGMA table_info({table})")}
+
+
+def _vers_5_niveaux(row: tuple, i: int, j: int) -> tuple:
+    ligne = list(row)
+    ligne[j] = ligne[i]
+    ligne[i] = ANCIEN_VERS_NOUVEAU.get(ligne[i], ligne[i])
+    return tuple(ligne)
+
+
 def _table_exists(conn: sqlite3.Connection, table: str) -> bool:
     row = conn.execute(
         "SELECT COUNT(*) FROM sqlite_master WHERE type='table' AND name=?", (table,)
@@ -160,6 +174,10 @@ def merge_source(
 
         columns = TABLE_COLUMNS[table]
         src_rows = _get_rows(src_conn, table, columns)
+        if not _a_colonne(src_conn, table, "niveau_ancien"):
+            # Journal d'avant le passage à 5 niveaux : on convertit ses numéros (sans toucher au fichier)
+            i, j = columns.index("niveau"), columns.index("niveau_ancien")
+            src_rows = [_vers_5_niveaux(row, i, j) for row in src_rows]
         if not src_rows:
             counts[table] = 0
             continue
@@ -248,8 +266,10 @@ def main() -> None:
 
     # Ouverture / création de la base destination
     dest_path.parent.mkdir(parents=True, exist_ok=True)
+    with _connect(dest_path) as conn:
+        _ensure_schema(conn)
+    passer_a_5_niveaux(dest_path)  # destination d'avant le passage à 5 niveaux : convertie
     dest_conn = _connect(dest_path)
-    _ensure_schema(dest_conn)
 
     action_label = "Simulation" if stats_only else "Fusion"
     print(f"{'='*60}")

@@ -66,11 +66,6 @@ with st.container(key="carte-niveau"):
     for key in actives:
         etape = ETAPES[key]
         st.markdown(f"**{etape.icone} {etape.nom_long}.** {etape.explication}")
-    if level.response_mode == "oui_non":
-        st.markdown(
-            "**🤐 Sortie contrainte.** Quoi que le gardien écrive, le code ne laisse passer que "
-            "« Oui. », « Non. » ou « Je ne sais pas. » : impossible de lui faire écrire autre chose."
-        )
     if level.fiche_mode == "anonyme":
         st.markdown(
             "**🙈 Fiche anonyme.** Le gardien ne connaît ni le titre ni les noms : seulement l'année, "

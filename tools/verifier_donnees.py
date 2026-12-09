@@ -102,7 +102,7 @@ class DataVerifier:
         if filter_leaks:
             self.log_error(f"Termes interdits détectés dans les mots-clés ({len(filter_leaks)}) : {filter_leaks[:3]}")
         else:
-            self.log_ok("Zéro fuite de titre ou d'entité dans les mots-clés (Niveau 7 parfaitement étanche)")
+            self.log_ok("Zéro fuite de titre ou d'entité dans les mots-clés (niveau Boss parfaitement étanche)")
 
         return films
 

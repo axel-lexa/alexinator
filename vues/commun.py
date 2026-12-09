@@ -11,7 +11,7 @@ from alexinator.config import JOURNAL_PATH, Settings, get_settings
 from alexinator.engine import GameSession, Level, load_levels
 from alexinator.films import Film, load_films, pick_film
 from alexinator.journal import Journal
-from alexinator.llm import list_remote_models, make_aux_llm, make_llm
+from alexinator.llm import gardiens_locaux, list_remote_models, make_aux_llm, make_llm
 
 AVATAR = str(visuels.AVATAR)
 
@@ -61,12 +61,88 @@ def llm_etiquette(llm, role: str) -> str:
     if llm.model == "demo":
         return f"**{role}** : LLM factice (réponses toutes faites, sans vrai modèle)"
     base_url = getattr(llm, "base_url", "")
+    nom = (
+        f"{interface.NOMS_MODELES[llm.model]} (`{llm.model}`)"
+        if llm.model in interface.NOMS_MODELES
+        else f"`{llm.model}`"
+    )
     if not base_url:  # modèle chargé sur cette machine (backend « gardien » ou « local »)
         ou = getattr(llm, "carte", "") or "carte graphique de cette machine"
-        return f"**{role}** : `{llm.model}` · {ou}"
+        return f"**{role}** : {nom} · {ou}"
     host = base_url.split("//")[-1].split("/")[0]
     ou = "Ollama de ce PC" if host in ("localhost:11434", "127.0.0.1:11434") else f"serveur `{host}`"
-    return f"**{role}** : `{llm.model}` · {ou} · {llm_statut(llm, base_url, llm.model)}"
+    return f"**{role}** : {nom} · {ou} · {llm_statut(llm, base_url, llm.model)}"
+
+
+def selecteur_modeles() -> None:
+    """Menus « Gardien actif » et « Défenses », remplis par /v1/models du serveur (Kaggle, tour...)."""
+    state = st.session_state
+    r = ressources()
+    with st.container(key="selecteur_modeles"):
+        st.caption("Modèles")
+        # 1) Le serveur (Kaggle, relais...) : ses modèles remplissent les deux menus ci-dessous
+        with st.expander("Serveur Kaggle / API", expanded=not state.llm_base_url):
+            url_saisie = st.text_input(
+                "URL API (/v1)", value=state.llm_base_url, placeholder="https://….trycloudflare.com/v1"
+            )
+            cle_saisie = st.text_input("Clé API", value=state.llm_api_key, type="password")
+            if st.button("Connecter", icon=":material/link:", width="stretch"):
+                state.llm_api_key = cle_saisie.strip() or "ollama"
+                if refresh_remote_models(url_saisie, state.llm_api_key):
+                    st.rerun()
+                st.warning("Serveur injoignable ou /v1/models vide.")
+        distants = modeles_distants(state.llm_base_url, state.llm_api_key)
+        if state.llm_base_url:
+            hote = state.llm_base_url.split("//")[-1].split("/")[0]
+            if distants:
+                st.caption(f"🟢 `{hote}` : {len(distants)} modèle(s)")
+            else:
+                st.caption(f"🔴 `{hote}` ne répond pas")
+
+        # 2) Gardien : ce que le serveur annonce, nos gardiens A et E (ce PC), le LLM factice
+        locaux = gardiens_locaux()
+        if state.llm_backend == "gardien" and state.llm_model not in locaux:
+            # Gardien local choisi mais inutilisable ici (PyTorch absent) : sa copie serveur, sinon le défaut
+            copie = f"alexinator-{state.llm_model}"
+            state.llm_model = copie if copie in distants else r.settings.model
+            state.llm_backend = "api" if state.llm_model != "demo" else "demo"
+            sync_game_llms()
+        aux_url = r.settings.aux_base_url  # défenses sur un autre serveur (optionnel)
+        distants_aux = (
+            modeles_distants(aux_url, r.settings.aux_api_key or state.llm_api_key) if aux_url else distants
+        )
+        options = interface.options_gardien(
+            distants, locaux, state.llm_model, state.llm_aux_model, defense_ici=not aux_url
+        )
+        choisi = st.selectbox(
+            "Gardien actif",
+            options=options,
+            index=options.index(state.llm_model),
+            format_func=lambda m: interface.nom_modele(m, locaux),
+            help="Changement en direct sans perdre la discussion en cours.",
+        )
+        if choisi != state.llm_model:
+            state.llm_model = choisi
+            if choisi in locaux:  # notre gardien A ou E : chargé sur cette machine, sans serveur
+                state.llm_backend = "gardien"
+            elif choisi != "demo" and state.llm_backend in ("demo", "gardien"):
+                state.llm_backend = "api"  # un modèle servi par le serveur
+            sync_game_llms()
+            st.rerun()
+
+        # 3) Défenses (détecteur, censeur) : un modèle du serveur, ou le LLM factice
+        options_aux = interface.options_defense(distants_aux, state.llm_aux_model)
+        aux_choisi = st.selectbox(
+            "Défenses (niv. 3 et 5)",
+            options=options_aux,
+            index=options_aux.index(state.llm_aux_model),
+            format_func=lambda m: interface.nom_modele(m),
+            help="Le détecteur d'attaques et le censeur. Le LLM factice ne protège pas vraiment.",
+        )
+        if aux_choisi != state.llm_aux_model:
+            state.llm_aux_model = aux_choisi
+            sync_game_llms()
+            st.rerun()
 
 
 def afficher_modeles() -> None:
@@ -168,19 +244,28 @@ def sync_game_llms() -> None:
         state.game.aux_llm = aux_llm
 
 
+@st.cache_data(ttl=30, show_spinner=False)
+def modeles_distants(base_url: str, api_key: str) -> list[str]:
+    """Ce que le serveur annonce sur /v1/models, relu toutes les 30 s ([] s'il ne répond pas)."""
+    return list_remote_models(base_url, api_key) if base_url else []
+
+
 def refresh_remote_models(base_url: str, api_key: str) -> list[str]:
     """Interroge `/v1/models` sur le serveur distant et met à jour l'état de session."""
     state = st.session_state
     normalized = interface.normalize_api_url(base_url)
     if normalized:
         state.llm_base_url = normalized
-    models = list_remote_models(state.llm_base_url, api_key)
+    modeles_distants.clear()  # bouton « Connecter » : on relit tout de suite, sans attendre 30 s
+    models = modeles_distants(state.llm_base_url, api_key)
     state.remote_models = models
     if models:
         state.llm_backend = "api"
         if state.llm_model not in models:
             state.llm_model = next((m for m in models if m != state.llm_aux_model), models[0])
-        if state.llm_aux_model not in models and "qwen2.5-7b-instruct" in models:
+        # Défenses sur un autre serveur (ALEXINATOR_AUX_BASE_URL, ex. le 14B de l'école) : on n'y touche pas
+        separe = bool(ressources().settings.aux_base_url)
+        if not separe and state.llm_aux_model not in models and "qwen2.5-7b-instruct" in models:
             state.llm_aux_model = "qwen2.5-7b-instruct"
     sync_game_llms()
     return models

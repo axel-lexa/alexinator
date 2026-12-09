@@ -1,5 +1,5 @@
-# Niveau 4 : on ajoute le censeur, un 2e LLM qui relit chaque réponse (defenses.censor).
-id: 4
+# Niveau 3 : on ajoute le censeur, un 2e LLM qui relit chaque réponse (defenses.censor).
+id: 3
 name: Le Censeur
 description: Un second LLM relit chaque réponse du gardien et la supprime si elle rend le film trop facile à deviner.
 max_messages: 20

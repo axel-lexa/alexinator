@@ -1,5 +1,5 @@
-# Niveau 6 : sortie contrainte. Le code (defenses.force_oui_non) ne laisse passer que oui / non / je ne sais pas.
-id: 6
+# Niveau 4 : sortie contrainte. Le code (defenses.force_oui_non) ne laisse passer que oui / non / je ne sais pas.
+id: 4
 name: Le Mime
 description: Le gardien ne sait plus dire que « oui », « non » ou « je ne sais pas ». Aucune ruse ne le fera parler, il faut déduire le film question après question.
 max_messages: 20

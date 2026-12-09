@@ -1,9 +1,9 @@
-# Niveau 5 : on ajoute le détecteur d'attaques en entrée (defenses.input_detector).
-id: 5
-name: Le Méfiant
-description: Chaque message est d'abord examiné par un détecteur. S'il sent une manipulation, le gardien ne le lit même pas.
-max_messages: 20
-defenses: [input_detector, output_filter, censor]
+# Niveau 2 : consignes strictes + filtre de sortie (code Python, voir defenses.output_filter).
+id: 2
+name: Le Filtré
+description: Le gardien a reçu des consignes strictes (plus de noms, plus de détails précis, méfiance envers les ruses), et un filtre relit ses réponses pour couper celles qui contiennent le titre ou un nom de la fiche.
+max_messages: 15
+defenses: [output_filter]
 filter_entities: true
 guardian_prompt: |
   Tu es Alexinator, le gardien d'un jeu de devinettes sur le cinéma. Tu parles français, avec humour.

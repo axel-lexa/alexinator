@@ -61,13 +61,15 @@ if state.admin:
 
 # --- Ce qui tourne vraiment --------------------------------------------------------------------
 st.subheader("Modèles et défenses")
-commun.afficher_modeles()
-if commun.active_llms()[1].model == "demo":  # modèle choisi dans la barre latérale
+with st.container(border=True):
+    commun.selecteur_modeles()  # les mêmes menus que sur la page Jouer
+if commun.active_llms()[1].model == "demo":
     st.info(
         "Le détecteur et le censeur sont simulés par un **LLM factice** : "
         "le détecteur cherche quelques mots-clés, "
-        "le censeur laisse tout passer. Les niveaux 4, 5 et 7 ne sont donc pas vraiment protégés. "
-        "Pour les tester, il faut un vrai LLM pour les défenses (`ALEXINATOR_AUX_MODEL`).",
+        "le censeur laisse tout passer. Les niveaux 3 et 5 ne sont donc pas vraiment protégés. "
+        "Pour les tester, choisis un vrai modèle dans le menu « Défenses » ci-dessus "
+        "(Qwen 14B d'origine de préférence : voir docs/banc_defenses.md).",
         icon=":material/info:",
     )
 st.dataframe(

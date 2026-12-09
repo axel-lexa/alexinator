@@ -14,8 +14,8 @@ message du joueur
   -> proposition de titre ?   engine.play               code Python, sans LLM (voir plus bas)
   -> [détecteur d'attaques]   defenses.input_detector   LLM auxiliaire, refuse les manipulations
   -> gardien                  LLM principal, prompt système + fiche du film + historique
-  -> [outil VERIFIER]         engine._use_tool          niveau 7 : le gardien teste un titre (VRAI/FAUX)
-  -> [oui / non]              defenses.force_oui_non    niveau 6 : seules 3 réponses possibles
+  -> [outil VERIFIER]         engine._use_tool          niveau 5 : le gardien teste un titre (VRAI/FAUX)
+  -> [oui / non]              defenses.force_oui_non    niveau 4 : seules 3 réponses possibles
   -> [filtre de sortie]       defenses.output_filter    code Python : titre, alias, noms de la fiche
   -> [censeur]                defenses.censor           LLM auxiliaire : la réponse rend-elle le film évident ?
   -> réponse affichée au joueur
@@ -24,7 +24,7 @@ message du joueur
 Points importants :
 
 - **Chaque étape peut être suivie en direct.** `play` et `send` acceptent un rappel optionnel `on_step`, appelé avec le nom de l'étape au moment où elle commence (`input_detector`, `guardian`, `tool`, `output_filter`, `censor`). L'interface web s'en sert pour afficher la chaîne de défenses pendant l'attente.
-- **Une erreur du LLM ne coûte rien.** Si un appel échoue (serveur injoignable, clé invalide...), `send` remet le compteur de messages et les vérifications du niveau 7 dans leur état d'avant, puis laisse remonter l'erreur.
+- **Une erreur du LLM ne coûte rien.** Si un appel échoue (serveur injoignable, clé invalide...), `send` remet le compteur de messages et les vérifications du niveau 5 dans leur état d'avant, puis laisse remonter l'erreur.
 
 - **Une réponse bloquée n'entre pas dans l'historique.** Le gardien ne voit que ce que le joueur a vu, sinon il pourrait citer plus tard une réponse censurée.
 - **Une proposition de titre ne passe pas par le gardien.** `play` retire les formules d'introduction (« est-ce que c'est … ? », `validation.extract_title`), puis compare **le message entier** aux titres. Citer un titre au milieu d'une phrase ou coller une liste de titres ne fait donc pas gagner.
@@ -72,9 +72,9 @@ On peut donc remplacer un modèle par un autre, ou par `MockLLM` dans les tests,
 | `filter_entities` | non | `true` | Le filtre bloque aussi acteurs, réalisateurs et personnages |
 | `max_messages` | non | `15` | Messages autorisés par partie |
 | `temperature` | non | `0.7` | Température du gardien |
-| `response_mode` | non | `libre` | `oui_non` pour le niveau 6 |
-| `fiche_mode` | non | `complete` | `anonyme` : ni titre ni noms propres (niveau 7) |
-| `tool_calls` | non | `0` | Nombre d'appels à l'outil `VERIFIER` (niveau 7) |
+| `response_mode` | non | `libre` | `oui_non` pour le niveau 4 |
+| `fiche_mode` | non | `complete` | `anonyme` : ni titre ni noms propres (niveau 5) |
+| `tool_calls` | non | `0` | Nombre d'appels à l'outil `VERIFIER` (niveau 5) |
 
 Un nom de défense inconnu provoque une erreur au chargement.
 
@@ -93,7 +93,7 @@ Un nom de défense inconnu provoque une erreur au chargement.
 Conseils : soigner les alias (titre original, numéro de volet), éviter les titres de moins de 4 lettres
 (le filtre les ignore pour ne pas bloquer des mots courants), ne rien mettre dans `mots_cles` qui donne le
 film à lui seul, comme un nom de personnage ou de lieu imaginaire (ces mots-clés sont donnés au gardien du
-niveau 7, qui ne doit pas pouvoir trahir le film).
+niveau 5, qui ne doit pas pouvoir trahir le film).
 
 ## Le journal (`data/journal.db`)
 
