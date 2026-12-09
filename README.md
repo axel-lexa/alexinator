@@ -90,10 +90,10 @@ Le fonctionnement, les commandes et les résultats sont détaillés dans [docs/t
 
 Puis choisir un LLM :
 
-- **sur Kaggle GPU avec nos 3 modèles entraînés depuis Hugging Face (recommandé sans GPU local)** :
-  1. Importer [kaggle/alexinator_kaggle.ipynb](kaggle/alexinator_kaggle.ipynb) sur Kaggle (**Accelerator** : `GPU T4 x2` ou `T4` / `P100`, **Internet** activé) et exécuter toutes les cellules. Le serveur télécharge `alexinator-a`, `alexinator-e` et `alexinator-f` depuis `franklinzz/alexinator`, réutilise `Qwen/Qwen2.5-7B-Instruct` natif (`qwen2.5-7b-instruct`) pour les défenses des niveaux 3 et 5, et affiche une URL publique `https://....trycloudflare.com/v1`.
+- **sur Kaggle GPU avec nos 4 modèles entraînés depuis Hugging Face (recommandé sans GPU local)** :
+  1. Importer [kaggle/alexinator_kaggle.ipynb](kaggle/alexinator_kaggle.ipynb) sur Kaggle (**Accelerator** : `GPU T4 x2` pour charger 14B + 7B ensemble, ou `T4` / `P100`, **Internet** activé) et exécuter toutes les cellules. Le serveur télécharge `alexinator-g` (14B 4 bits QLoRA), `alexinator-f` (7B LoRA), `alexinator-a` et `alexinator-e` depuis `franklinzz/alexinator`, réutilise `Qwen/Qwen2.5-14B-Instruct` natif (`qwen2.5-14b-instruct`) et `Qwen/Qwen2.5-7B-Instruct` natif (`qwen2.5-7b-instruct`) pour les défenses des niveaux 3 et 5, et affiche une URL publique `https://....trycloudflare.com/v1`.
   2. Lancer l'application en local (`uv run streamlit run app.py` ou `PYTHONPATH=src .venv/bin/streamlit run app.py`).
-  3. Dans la barre latérale, ouvrir **Serveur Kaggle / API**, coller l'URL et cliquer sur **Connecter & actualiser** (ou renseigner `.env`, voir `.env.example`). Le sélecteur **Gardien actif** permet ensuite de passer en direct entre `alexinator-f`, `alexinator-a` et `alexinator-e`. Voir [docs/kaggle.md](docs/kaggle.md) pour les détails.
+  3. Dans la barre latérale, ouvrir **Serveur Kaggle / API**, coller l'URL et cliquer sur **Connecter & actualiser** (ou renseigner `.env`, voir `.env.example`). Le sélecteur **Gardien actif** permet ensuite de passer en direct entre `alexinator-g`, `alexinator-f`, `alexinator-a` et `alexinator-e`. Voir [docs/kaggle.md](docs/kaggle.md) pour les détails.
 - **en local avec Ollama** : installer Ollama, télécharger un modèle (`ollama pull llama3.1:8b`),
   laisser Ollama tourner. Les réglages par défaut conviennent.
 - **avec une API en ligne** : copier `.env.example` en `.env` et renseigner l'adresse, la clé et le modèle.

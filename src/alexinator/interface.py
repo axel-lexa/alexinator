@@ -282,9 +282,11 @@ def options_defense(distants: list[str], actuel: str) -> list[str]:
 
 # Noms lisibles dans les menus (les autres modèles gardent leur identifiant)
 NOMS_MODELES = {
+    "alexinator-g": "G · Qwen 14B fine-tuné",
     "alexinator-f": "F · Qwen 7B fine-tuné",
     "alexinator-a": "A · Alexinator-110M",
     "alexinator-e": "E · gpt-fr-small",
+    "g": "G · Qwen 14B fine-tuné",
     "a": "A · Alexinator-110M",
     "e": "E · gpt-fr-small",
     "qwen2.5-7b-instruct": "Qwen 7B d'origine",

@@ -906,6 +906,10 @@ def test_interface_model_choices_and_normalize_url():
     assert options_defense([], "qwen2.5-14b-instruct") == ["qwen2.5-14b-instruct", "demo"]
     assert nom_modele("a", ["a"]) == "A · Alexinator-110M · ce PC"
     assert nom_modele("alexinator-f") == "F · Qwen 7B fine-tuné · serveur"
+    assert nom_modele("alexinator-g") == "G · Qwen 14B fine-tuné · serveur"
+    assert "alexinator-g" in options_gardien(
+        ["alexinator-g", "qwen2.5-14b-instruct"], [], "a", "qwen2.5-14b-instruct"
+    )
 
 
 def test_journal_passe_de_7_a_5_niveaux(tmp_path):

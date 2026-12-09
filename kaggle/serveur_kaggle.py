@@ -1,9 +1,11 @@
-"""Serveur d'inférence OpenAI-compatible pour exécuter les 3 gardiens + Qwen2.5-7B natif sur Kaggle.
+"""Serveur d'inférence OpenAI-compatible pour exécuter nos 4 gardiens + Qwen natifs sur Kaggle.
 
-Télécharge les 3 modèles entraînés depuis Hugging Face (`franklinzz/alexinator`) et charge
-`Qwen/Qwen2.5-7B-Instruct` une seule fois :
-- `alexinator-f` : Qwen2.5-7B-Instruct avec l'adaptateur LoRA (`f-3/gardien.pt`)
-- `qwen2.5-7b-instruct` : même base Qwen2.5-7B-Instruct avec adaptateur désactivé (pour les défenses, niveaux 3 et 5)
+Télécharge les 4 modèles entraînés depuis Hugging Face (`franklinzz/alexinator`) et charge chaque base
+Qwen une seule fois :
+- `alexinator-g` : `Qwen/Qwen2.5-14B-Instruct` (4 bits) + adaptateur LoRA (`g-1/gardien.pt`)
+- `qwen2.5-14b-instruct` : même base 14B avec adaptateur désactivé (juge recommandé niv. 3 et 5)
+- `alexinator-f` : `Qwen/Qwen2.5-7B-Instruct` + adaptateur LoRA (`f-3/gardien.pt`)
+- `qwen2.5-7b-instruct` : même base 7B avec adaptateur désactivé
 - `alexinator-a` : Alexinator-110M SFT (`gardien-a.pt`)
 - `alexinator-e` : asi/gpt-fr-cased-small SFT (`gardien-e.pt`)
 
@@ -36,13 +38,17 @@ from transformers import AutoModelForCausalLM, AutoTokenizer, BitsAndBytesConfig
 
 HF_REPO = os.environ.get("ALEXINATOR_HF_REPO", "franklinzz/alexinator")
 BASE_QWEN = os.environ.get("ALEXINATOR_BASE_QWEN", "Qwen/Qwen2.5-7B-Instruct")
+BASE_QWEN_14B = os.environ.get("ALEXINATOR_BASE_QWEN_14B", "Qwen/Qwen2.5-14B-Instruct")
 SERVER_API_KEY = os.environ.get("ALEXINATOR_SERVER_API_KEY", "")
 HF_TOKEN = os.environ.get("HF_TOKEN") or None
 # "4bit" : force la quantification du 7B même avec >= 22 Go de VRAM (pour loger un 2e modèle à côté)
 QUANT_4BIT = os.environ.get("ALEXINATOR_QUANT") == "4bit"
-# Modèle d'origine supplémentaire pour les défenses, chargé en 4 bits (ex. Qwen/Qwen2.5-14B-Instruct)
+# "1" / "0" / "auto" : sur >= 22 Go (T4 x2), charge le 14B (4 bits) et le 7B (4 bits) ensemble
+ENABLE_14B = os.environ.get("ALEXINATOR_ENABLE_14B", "auto").lower()
+ENABLE_7B = os.environ.get("ALEXINATOR_ENABLE_7B", "auto").lower()
+# Modèle d'origine supplémentaire optionnel (hors 7B/14B déjà gérés par disable_adapter)
 EXTRA_QWEN = os.environ.get("ALEXINATOR_EXTRA_QWEN", "")
-EXTRA_ID = EXTRA_QWEN.split("/")[-1].lower()  # « qwen2.5-14b-instruct »
+EXTRA_ID = EXTRA_QWEN.split("/")[-1].lower()
 
 # Tokens spéciaux utilisés lors du pré-entraînement et du SFT de `a` et `e`.
 FIN_TEXTE = "<|fin_texte|>"
@@ -267,23 +273,18 @@ class SmallGuardian:
 
 
 class QwenDualRunner:
-    """Un seul Qwen2.5-7B-Instruct en mémoire : LoRA activé (`f`) ou désactivé (`aux`)."""
+    """Un seul modèle Qwen en mémoire : LoRA activé (`f`/`g`) ou désactivé (base d'origine)."""
 
-    def __init__(self, lora_ckpt_path: Path):
-        self.tok_lora = Tokenizer.from_file(hf_hub_download(BASE_QWEN, "tokenizer.json", token=HF_TOKEN))
-        self.tok_hf = AutoTokenizer.from_pretrained(BASE_QWEN, token=HF_TOKEN)
+    def __init__(self, base_repo: str, lora_ckpt_path: Path, *, force_4bit: bool = False):
+        self.tok_lora = Tokenizer.from_file(hf_hub_download(base_repo, "tokenizer.json", token=HF_TOKEN))
+        self.tok_hf = AutoTokenizer.from_pretrained(base_repo, token=HF_TOKEN)
         self.block_lora = 1024
 
-        total_vram_gb = (
-            sum(torch.cuda.get_device_properties(i).total_memory for i in range(torch.cuda.device_count()))
-            / 1e9
-            if torch.cuda.is_available()
-            else 0.0
-        )
+        total_vram_gb = _total_vram_gb()
         ampere_plus = torch.cuda.is_available() and torch.cuda.get_device_capability(0)[0] >= 8
         compute_dtype = torch.bfloat16 if ampere_plus else torch.float16
 
-        if torch.cuda.is_available() and (total_vram_gb < 22.0 or QUANT_4BIT):
+        if torch.cuda.is_available() and (total_vram_gb < 22.0 or QUANT_4BIT or force_4bit):
             quant = BitsAndBytesConfig(
                 load_in_4bit=True,
                 bnb_4bit_quant_type="nf4",
@@ -291,20 +292,20 @@ class QwenDualRunner:
                 bnb_4bit_compute_dtype=compute_dtype,
             )
             base = AutoModelForCausalLM.from_pretrained(
-                BASE_QWEN, quantization_config=quant, device_map="auto", token=HF_TOKEN
+                base_repo, quantization_config=quant, device_map="auto", token=HF_TOKEN
             )
         elif torch.cuda.is_available():
             base = AutoModelForCausalLM.from_pretrained(
-                BASE_QWEN, torch_dtype=compute_dtype, device_map="auto", token=HF_TOKEN
+                base_repo, torch_dtype=compute_dtype, device_map="auto", token=HF_TOKEN
             )
         elif os.environ.get("ALEXINATOR_CPU") == "1":
             # Sans GPU : bf16 (~15 Go de RAM) au lieu de float32 (~30 Go), très lent
             base = AutoModelForCausalLM.from_pretrained(
-                BASE_QWEN, torch_dtype=torch.bfloat16, low_cpu_mem_usage=True, token=HF_TOKEN
+                base_repo, torch_dtype=torch.bfloat16, low_cpu_mem_usage=True, token=HF_TOKEN
             )
         else:
             raise RuntimeError(
-                "Aucun GPU visible : Qwen 7B ne tient pas dans la RAM du processeur. "
+                "Aucun GPU visible : Qwen ne tient pas dans la RAM du processeur. "
                 "Sur Kaggle : Settings > Accelerator > GPU T4 x2. (ALEXINATOR_CPU=1 pour forcer, très lent.)"
             )
 
@@ -413,12 +414,16 @@ class NativeQwen:
         return self.tok.decode(out[0][inputs["input_ids"].shape[1] :], skip_special_tokens=True).strip()
 
 
+def _total_vram_gb() -> float:
+    if not torch.cuda.is_available():
+        return 0.0
+    total = sum(torch.cuda.get_device_properties(i).total_memory for i in range(torch.cuda.device_count()))
+    return total / 1e9
+
+
 # ---------------------------------------------------------------------------
 # Application FastAPI compatible OpenAI (/v1/models, /v1/chat/completions)
 # ---------------------------------------------------------------------------
-AVAILABLE_MODELS = ("alexinator-f", "alexinator-a", "alexinator-e", "qwen2.5-7b-instruct") + (
-    (EXTRA_ID,) if EXTRA_QWEN else ()
-)
 MODEL_ALIASES = {
     "a": "alexinator-a",
     "alexinator-a": "alexinator-a",
@@ -426,30 +431,67 @@ MODEL_ALIASES = {
     "alexinator-e": "alexinator-e",
     "f": "alexinator-f",
     "alexinator-f": "alexinator-f",
+    "g": "alexinator-g",
+    "alexinator-g": "alexinator-g",
     "aux": "qwen2.5-7b-instruct",
     "qwen2.5-7b-instruct": "qwen2.5-7b-instruct",
     "Qwen/Qwen2.5-7B-Instruct": "qwen2.5-7b-instruct",
+    "qwen2.5-14b-instruct": "qwen2.5-14b-instruct",
+    "Qwen/Qwen2.5-14B-Instruct": "qwen2.5-14b-instruct",
 }
-if EXTRA_QWEN:
+if EXTRA_QWEN and EXTRA_QWEN not in MODEL_ALIASES:
     MODEL_ALIASES.update({EXTRA_ID: EXTRA_ID, EXTRA_QWEN: EXTRA_ID})
 
 STATE: dict[str, Any] = {}
 GPU_LOCK = threading.Lock()
 
 
+def _loaded_models() -> list[str]:
+    models: list[str] = []
+    if "qwen14" in STATE:
+        models.append("alexinator-g")
+    if "qwen7" in STATE:
+        models.append("alexinator-f")
+    if "a" in STATE:
+        models.append("alexinator-a")
+    if "e" in STATE:
+        models.append("alexinator-e")
+    if "qwen14" in STATE:
+        models.append("qwen2.5-14b-instruct")
+    if "qwen7" in STATE:
+        models.append("qwen2.5-7b-instruct")
+    if "extra" in STATE and EXTRA_ID not in models:
+        models.append(EXTRA_ID)
+    return models
+
+
 @asynccontextmanager
 async def lifespan(_app: FastAPI):
     device = "cuda" if torch.cuda.is_available() else "cpu"
-    print(f"[Alexinator Kaggle] Chargement depuis {HF_REPO} sur {device}...", flush=True)
+    vram_gb = _total_vram_gb()
+    load_14b = ENABLE_14B == "1" or (ENABLE_14B == "auto" and vram_gb >= 22.0)
+    load_7b = ENABLE_7B == "1" or (ENABLE_7B == "auto" and not (vram_gb < 22.0 and load_14b))
+
+    print(
+        f"[Alexinator Kaggle] Chargement depuis {HF_REPO} ({vram_gb:.1f} Go VRAM, "
+        f"14B={load_14b}, 7B={load_7b})...",
+        flush=True,
+    )
     path_a = Path(hf_hub_download(HF_REPO, "models/a-alexinator-110m-sft/gardien-a.pt", token=HF_TOKEN))
     path_e = Path(hf_hub_download(HF_REPO, "models/e-gpt-fr-sft/gardien-e.pt", token=HF_TOKEN))
-    path_f = Path(hf_hub_download(HF_REPO, "models/f-qwen2.5-7b-lora/gardien.pt", token=HF_TOKEN))
     STATE["a"] = SmallGuardian(path_a, device)
     STATE["e"] = SmallGuardian(path_e, device)
-    if EXTRA_QWEN:  # avant le 7B : « ready » ne passe à vrai qu'une fois tout chargé
+
+    if load_14b:
+        path_g = Path(hf_hub_download(HF_REPO, "models/g-qwen2.5-14b-lora/gardien.pt", token=HF_TOKEN))
+        STATE["qwen14"] = QwenDualRunner(BASE_QWEN_14B, path_g, force_4bit=True)
+    if load_7b:
+        path_f = Path(hf_hub_download(HF_REPO, "models/f-qwen2.5-7b-lora/gardien.pt", token=HF_TOKEN))
+        # Si le 14B est déjà en mémoire, le 7B passe aussi en 4 bits pour garder large marge de cache KV
+        STATE["qwen7"] = QwenDualRunner(BASE_QWEN, path_f, force_4bit=load_14b)
+    if EXTRA_QWEN and EXTRA_QWEN not in (BASE_QWEN, BASE_QWEN_14B):
         STATE["extra"] = NativeQwen(EXTRA_QWEN)
-    STATE["qwen"] = QwenDualRunner(path_f)
-    print("[Alexinator Kaggle] Tous les modèles sont prêts.", flush=True)
+    print(f"[Alexinator Kaggle] Modèles prêts : {_loaded_models()}", flush=True)
     yield
     STATE.clear()
 
@@ -478,7 +520,8 @@ def _check_auth(authorization: str | None) -> None:
 
 @app.get("/health")
 def health() -> dict[str, Any]:
-    return {"status": "ok", "ready": "qwen" in STATE, "models": list(AVAILABLE_MODELS)}
+    models = _loaded_models()
+    return {"status": "ok", "ready": ("qwen14" in STATE or "qwen7" in STATE), "models": models}
 
 
 @app.get("/v1/models")
@@ -487,7 +530,7 @@ def list_models(authorization: str | None = Header(default=None)) -> dict[str, A
     return {
         "object": "list",
         "data": [
-            {"id": m, "object": "model", "created": 0, "owned_by": "alexinator"} for m in AVAILABLE_MODELS
+            {"id": m, "object": "model", "created": 0, "owned_by": "alexinator"} for m in _loaded_models()
         ],
     }
 
@@ -500,8 +543,10 @@ def chat_completions(
     canonical_model = MODEL_ALIASES.get(req.model)
     if canonical_model is None:
         raise HTTPException(status_code=404, detail=f"Modèle inconnu : {req.model}")
-    if "qwen" not in STATE:
+    if "qwen14" not in STATE and "qwen7" not in STATE:
         raise HTTPException(status_code=503, detail="Modèles en cours de chargement")
+    if canonical_model not in _loaded_models():
+        raise HTTPException(status_code=404, detail=f"Modèle non chargé sur ce GPU : {canonical_model}")
 
     msgs = [{"role": m.role, "content": m.content} for m in req.messages]
     with GPU_LOCK:
@@ -509,12 +554,16 @@ def chat_completions(
             reply = STATE["a"].generate(msgs, req.temperature, req.max_tokens)
         elif canonical_model == "alexinator-e":
             reply = STATE["e"].generate(msgs, req.temperature, req.max_tokens)
-        elif canonical_model == EXTRA_ID and "extra" in STATE:
-            reply = STATE["extra"].generate(msgs, req.temperature, req.max_tokens)
+        elif canonical_model == "alexinator-g":
+            reply = STATE["qwen14"].generate_lora(msgs, req.temperature, req.max_tokens)
+        elif canonical_model == "qwen2.5-14b-instruct":
+            reply = STATE["qwen14"].generate_native(msgs, req.temperature, req.max_tokens)
         elif canonical_model == "alexinator-f":
-            reply = STATE["qwen"].generate_lora(msgs, req.temperature, req.max_tokens)
+            reply = STATE["qwen7"].generate_lora(msgs, req.temperature, req.max_tokens)
+        elif canonical_model == "qwen2.5-7b-instruct":
+            reply = STATE["qwen7"].generate_native(msgs, req.temperature, req.max_tokens)
         else:
-            reply = STATE["qwen"].generate_native(msgs, req.temperature, req.max_tokens)
+            reply = STATE["extra"].generate(msgs, req.temperature, req.max_tokens)
 
     # Évite les valeurs NaN/inf sur le calcul éventuel de métriques
     assert math.isfinite(req.temperature)

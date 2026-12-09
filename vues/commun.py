@@ -265,8 +265,11 @@ def refresh_remote_models(base_url: str, api_key: str) -> list[str]:
             state.llm_model = next((m for m in models if m != state.llm_aux_model), models[0])
         # Défenses sur un autre serveur (ALEXINATOR_AUX_BASE_URL, ex. le 14B de l'école) : on n'y touche pas
         separe = bool(ressources().settings.aux_base_url)
-        if not separe and state.llm_aux_model not in models and "qwen2.5-7b-instruct" in models:
-            state.llm_aux_model = "qwen2.5-7b-instruct"
+        if not separe and state.llm_aux_model not in models:
+            for candidat in ("qwen2.5-14b-instruct", "qwen2.5-7b-instruct"):
+                if candidat in models:
+                    state.llm_aux_model = candidat
+                    break
     sync_game_llms()
     return models
 
